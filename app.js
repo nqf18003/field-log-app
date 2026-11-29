@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-11-25-15'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-11-29-16'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -895,6 +895,9 @@ for (const id of ['rstS', 'rstR']) $(id).addEventListener('input', () => { rstTo
 function tick() {
   const d = new Date();
   $('utcNow').textContent = `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())} UTC`;
+  // 日本時間（UTC+9）。スマホの時刻設定（海外など）に関係なく 9 時間足して出す
+  const j = new Date(d.getTime() + 9 * 3600e3);
+  $('jstNow').textContent = `（日本 ${p2(j.getUTCHours())}:${p2(j.getUTCMinutes())}）`;
 }
 tick();
 setInterval(tick, 1000);

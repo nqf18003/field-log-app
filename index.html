@@ -83,7 +83,7 @@
 
     <form id="qsoForm" class="card" autocomplete="off" novalidate>
       <div class="clock">
-        <span id="utcNow">--:--:-- UTC</span>
+        <span><span id="utcNow">--:--:-- UTC</span> <span id="jstNow" class="jst"></span></span>
         <span id="countTop">0 交信</span>
       </div>
       <label class="vh" for="call">相手のコールサイン</label>
@@ -127,7 +127,7 @@
     </form>
 
     <section class="card">
-      <h2>この運用の交信 <span id="countList"></span></h2>
+      <h2>この運用の交信 <span id="countList"></span> <span class="tznote">時刻は UTC</span></h2>
       <ol id="list" class="list"></ol>
       <p id="empty" class="muted">まだ交信はありません。</p>
     </section>

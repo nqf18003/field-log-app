@@ -74,6 +74,9 @@ input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0;
 
 .clock { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 15px; margin-bottom: 6px; }
 #utcNow { font-weight: 600; color: var(--fg); }
+/* 日本時間は目安として小さく添える（記録・一覧・ADIF はすべて UTC。2026-11-29 ユーザーの希望） */
+.jst { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.tznote { font-size: 13px; font-weight: 400; color: var(--muted); white-space: nowrap; }
 .call {
   font-size: 30px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
   min-height: 60px;
