@@ -68,6 +68,8 @@ input, select, output {
 }
 output { display: flex; align-items: center; background: transparent; }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 0; border-color: var(--accent); }
+/* スマホで押したときの「全部選んだ」見た目（打てば置き換わる）。本当の選択にすると Android の切り取り・コピーのメニューが出るため */
+input.allsel { background: var(--accent); color: var(--accent-fg); caret-color: transparent; }
 
 .rigstate { display: block; margin-top: 4px; font-size: 15px; color: var(--muted); }
 .rigstate.on { color: var(--ok); font-weight: 600; }

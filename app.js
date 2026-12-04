@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-04-19'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-04-20'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -854,15 +854,43 @@ document.querySelectorAll('input:not(#comment):not(#eComment)').forEach((el) => 
 });
 // 記録の画面・運用の情報の画面・交信を直す画面の入力欄: ほかの所から押して入ったときは中の文字を全部選ぶ（打てばそのまま置き換わる）。
 // もう一度同じ欄を押したら、ふつうどおり押した所にカーソルを置く（2026-12-04 ユーザーの希望）。
-// パソコンは押した瞬間（mousedown）に入り、離したとき（mouseup）に選択が消えるので、入った直後の mouseup だけ止める。
-// スマホは指を離したあとに入るので、入ったときと、その直後の click で選び直す。
+// パソコン（マウス）: 本当に全部選ぶ。押した瞬間（mousedown）に入り、離したとき（mouseup）に選択が消えるので、入った直後の mouseup だけ止める。
+// スマホ（指）: 本当に選ぶと Android の「切り取り・コピー・貼り付け」が出て、2 回目に押しても選んだままになる（2026-12-04 ユーザーが見つけた）。
+//   そこで見た目だけ選んだ色（.allsel）にしておき、打ち始めた瞬間（beforeinput）に全部選んで置き換える。
+//   2 回目に押したら色を消すだけ（カーソルは Android がふつうに押した所に置く）。
+let lastPointer = '';
+document.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
+const touchLike = () => (lastPointer ? lastPointer !== 'mouse' : matchMedia('(pointer: coarse)').matches);
 document.querySelectorAll('#logView input, #infoView input, #qsoDlg input').forEach((el) => {
-  let fresh = false;
-  el.addEventListener('focus', () => { fresh = true; el.select(); setTimeout(() => { if (fresh) el.select(); }, 0); });
-  el.addEventListener('mouseup', (e) => { if (fresh) e.preventDefault(); });
-  el.addEventListener('click', () => { if (fresh) { fresh = false; el.select(); } });
-  el.addEventListener('blur', () => { fresh = false; });
-  el.addEventListener('keydown', () => { fresh = false; }); // プログラムで入ったあと打ち始めたら、次に押したときはカーソルを置く
+  let fresh = false, armed = false;
+  const disarm = () => { armed = false; el.classList.remove('allsel'); };
+  el.addEventListener('focus', () => {
+    fresh = true;
+    if (touchLike()) { armed = el.value !== ''; el.classList.toggle('allsel', armed); return; }
+    el.select(); setTimeout(() => { if (fresh) el.select(); }, 0);
+  });
+  el.addEventListener('mouseup', (e) => { if (fresh && !armed) e.preventDefault(); });
+  el.addEventListener('click', () => {
+    if (fresh) { fresh = false; if (!armed) el.select(); return; } // 入ったのと同じひと押し
+    disarm();                                                       // 2 回目: カーソルを置く（スマホは色を消すだけ）
+  });
+  el.addEventListener('beforeinput', (e) => {
+    if (!armed) return;
+    disarm();
+    const t = e.inputType || '';
+    if (e.cancelable && (t.startsWith('insert') || t.startsWith('delete'))) { // 中身を自分で置き換える（確実）
+      e.preventDefault();
+      let v = t.startsWith('delete') ? '' : (e.data ?? (e.dataTransfer ? e.dataTransfer.getData('text/plain') : '') ?? '');
+      const max = el.maxLength > 0 ? el.maxLength : Infinity;
+      v = v.slice(0, max);
+      el.value = v; el.setSelectionRange(v.length, v.length);
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: t, data: e.data }));
+      return;
+    }
+    el.setSelectionRange(0, el.value.length); // 日本語入力の変換中など止められないとき: 全部選んでから入れてもらう
+  });
+  el.addEventListener('blur', () => { fresh = false; disarm(); });
+  el.addEventListener('keydown', () => { if (!armed) fresh = false; }); // プログラムで入ったあと打ち始めたら、次に押したときはカーソルを置く
 });
 // 「デモ」ボタンは 2026-11-25 になくした（ユーザーの希望。ログに入るのは周波数とモードだけで、試す価値が小さい）。
 // にせものの無線機（DemoLink・connect(true)）は、自動テストで接続の流れを確かめるために残してある
