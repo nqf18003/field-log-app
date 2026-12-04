@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-11-29-16'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-04-18'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -181,18 +181,18 @@ function logQso() {
 function actTitle(a) {
   const i = a.info, parks = i.parks.filter(Boolean);
   const parts = [];
-  if (i.sota) parts.push(i.sota);
   if (parks.length) parts.push(parks.join(' '));
+  if (i.sota) parts.push(i.sota);
   return parts.join(' / ');
 }
-// 運用の名前（一覧・削除の確認。2026-11-25 ユーザーの希望）: SOTA・POTA の番号に種類を付ける。
-// 番号が無ければ JCC/JCG → グリッド → 「SOTA・POTA なし」の順。[{ badge, text }] か { none: 文字 } を返す
+// 運用の名前（一覧・削除の確認。2026-11-25 ユーザーの希望）: POTA・SOTA の番号に種類を付ける（2026-12-04 から POTA が先）。
+// 番号が無ければ JCC/JCG → グリッド → 「POTA・SOTA なし」の順。[{ badge, text }] か { none: 文字 } を返す
 function actLabel(a) {
   const i = a.info, parks = i.parks.filter(Boolean), out = [];
-  if (i.sota) out.push({ badge: 'SOTA', text: i.sota });
   if (parks.length) out.push({ badge: 'POTA', text: parks.join(' ') });
+  if (i.sota) out.push({ badge: 'SOTA', text: i.sota });
   if (out.length) return out;
-  return { none: i.jcc || i.grid || 'SOTA・POTA なし' };
+  return { none: i.jcc || i.grid || 'POTA・SOTA なし' };
 }
 const actName = (a) => { const l = actLabel(a); return l.none || l.map((p) => `${p.badge} ${p.text}`).join(' ・ '); };
 function render() {
@@ -236,10 +236,10 @@ function render() {
     cell('md', q.mode);
     cell('bd', q.band);
     cell('fq', q.freq);
-    // 2 行目（あるときだけ）: S2S・P2P を先に、グリッド・メモ（少し小さく）
+    // 2 行目（あるときだけ）: P2P・S2S を先に、グリッド・メモ（少し小さく）
     const rest = [];
-    if (q.sota) rest.push(['ref', 'S2S ' + q.sota]);
     if (q.pota) rest.push(['ref', 'P2P ' + q.pota]);
+    if (q.sota) rest.push(['ref', 'S2S ' + q.sota]);
     if (q.grid) rest.push(['', q.grid]);
     if (q.comment) rest.push(['', q.comment]);
     if (rest.length) { const l2 = line('ln2'); for (const [c, t] of rest) put(l2, c, t); }
@@ -386,7 +386,7 @@ function renderActList() {
     const lab = actLabel(a);
     if (lab.none) {
       const s = document.createElement('span');
-      s.className = lab.none === 'SOTA・POTA なし' ? 'anone' : 'aval';
+      s.className = lab.none === 'POTA・SOTA なし' ? 'anone' : 'aval';
       s.textContent = lab.none;
       b.appendChild(s);
     } else {
@@ -456,7 +456,7 @@ function openNewAct() {
   $('aCancel').hidden = true;
   $('delActZone').hidden = true;
   go('info');
-  ($('aCall').value ? $('aSota') : $('aCall')).focus();
+  ($('aCall').value ? $('aPark1') : $('aCall')).focus();
 }
 // 記録の画面の上の帯を押す → 今の運用の情報を直す
 function openEditAct() {
@@ -850,6 +850,18 @@ document.querySelectorAll('input:not(#comment):not(#eComment)').forEach((el) => 
   };
   el.addEventListener('input', (e) => { if (!e.isComposing) fix(); });
   el.addEventListener('compositionend', () => setTimeout(fix, 0));
+});
+// 記録の画面の入力欄: ほかの所から押して入ったときは中の文字を全部選ぶ（打てばそのまま置き換わる）。
+// もう一度同じ欄を押したら、ふつうどおり押した所にカーソルを置く（2026-12-04 ユーザーの希望）。
+// パソコンは押した瞬間（mousedown）に入り、離したとき（mouseup）に選択が消えるので、入った直後の mouseup だけ止める。
+// スマホは指を離したあとに入るので、入ったときと、その直後の click で選び直す。
+document.querySelectorAll('#logView input').forEach((el) => {
+  let fresh = false;
+  el.addEventListener('focus', () => { fresh = true; el.select(); setTimeout(() => { if (fresh) el.select(); }, 0); });
+  el.addEventListener('mouseup', (e) => { if (fresh) e.preventDefault(); });
+  el.addEventListener('click', () => { if (fresh) { fresh = false; el.select(); } });
+  el.addEventListener('blur', () => { fresh = false; });
+  el.addEventListener('keydown', () => { fresh = false; }); // プログラムで入ったあと打ち始めたら、次に押したときはカーソルを置く
 });
 // 「デモ」ボタンは 2026-11-25 になくした（ユーザーの希望。ログに入るのは周波数とモードだけで、試す価値が小さい）。
 // にせものの無線機（DemoLink・connect(true)）は、自動テストで接続の流れを確かめるために残してある

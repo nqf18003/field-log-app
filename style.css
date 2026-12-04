@@ -122,7 +122,7 @@ input::placeholder { font-family: var(--sans); }
   width: 100%; text-align: left; border: 0; background: transparent; color: var(--fg); border-radius: 0;
   padding: 8px 2px; font-weight: 400; display: grid; grid-template-columns: 1fr; gap: 2px 0; align-items: baseline;
 }
-/* 1 行目: 日時・コールサイン・RST・モード・バンド・周波数を同じ大きさで。2 行目: S2S・P2P などを少し小さく */
+/* 1 行目: 日時・コールサイン・RST・モード・バンド・周波数を同じ大きさで。2 行目: P2P・S2S などを少し小さく */
 /* 項目ごとのセル（列の幅は決めておき、行どうしで列がそろう）。セルの中で折り返す（日時・RST は 2 段になる） */
 .list .ln1 {
   /* v-10（2026-11-24 ユーザーの希望）: 固定幅の字（等幅フォント）。端末に入っている字だけを使う（外から読み込まない）。
@@ -169,7 +169,7 @@ input::placeholder { font-family: var(--sans); }
 .actlist { list-style: none; margin: 12px 0 0; padding: 0; }
 .actlist li { margin-bottom: 8px; }
 .actlist button { width: 100%; text-align: left; font-weight: 600; color: var(--fg); border-color: var(--line); padding: 10px 12px; }
-/* 運用の名前: SOTA・POTA の札 + 番号（等幅） */
+/* 運用の名前: POTA・SOTA の札 + 番号（等幅） */
 .badge { display: inline-block; font-size: 13px; font-weight: 700; line-height: 1.5; padding: 0 6px; margin-right: 5px; border: 1px solid var(--accent); border-radius: 6px; color: var(--accent); vertical-align: 2px; }
 .apair { display: inline-block; margin-right: 12px; }
 .aval { font-family: var(--mono); white-space: nowrap; }
