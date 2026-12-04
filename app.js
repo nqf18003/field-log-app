@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-04-20'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-05-21'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -861,12 +861,27 @@ document.querySelectorAll('input:not(#comment):not(#eComment)').forEach((el) => 
 let lastPointer = '';
 document.addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
 const touchLike = () => (lastPointer ? lastPointer !== 'mouse' : matchMedia('(pointer: coarse)').matches);
+// 文字の幅を、入力欄と同じ字で測り、文字のところだけ青く塗る位置と大きさを決める（2026-12-05 ユーザーの希望。前は欄全体が青かった）
+const measureCtx = document.createElement('canvas').getContext('2d');
+function paintSel(el) {
+  const cs = getComputedStyle(el);
+  measureCtx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+  const text = cs.textTransform === 'uppercase' ? el.value.toUpperCase() : el.value;
+  const fs = parseFloat(cs.fontSize) || 17;
+  const ls = parseFloat(cs.letterSpacing) || 0; // 'normal' は 0
+  const pl = parseFloat(cs.paddingLeft) || 0, pr = parseFloat(cs.paddingRight) || 0;
+  const room = Math.max(0, el.clientWidth - pl - pr);
+  const w = Math.min(measureCtx.measureText(text).width + ls * text.length, room + el.scrollLeft) - el.scrollLeft;
+  el.style.setProperty('--selx', pl + 'px');
+  el.style.setProperty('--selw', Math.max(0, Math.ceil(w) + 1) + 'px');
+  el.style.setProperty('--selh', Math.round(fs * 1.3) + 'px');
+}
 document.querySelectorAll('#logView input, #infoView input, #qsoDlg input').forEach((el) => {
   let fresh = false, armed = false;
   const disarm = () => { armed = false; el.classList.remove('allsel'); };
   el.addEventListener('focus', () => {
     fresh = true;
-    if (touchLike()) { armed = el.value !== ''; el.classList.toggle('allsel', armed); return; }
+    if (touchLike()) { armed = el.value !== ''; el.classList.toggle('allsel', armed); if (armed) { el.scrollLeft = 0; paintSel(el); } return; }
     el.select(); setTimeout(() => { if (fresh) el.select(); }, 0);
   });
   el.addEventListener('mouseup', (e) => { if (fresh && !armed) e.preventDefault(); });
