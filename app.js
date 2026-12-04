@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-04-18'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-04-19'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -549,21 +549,22 @@ function adifText(a) {
   for (const q of qsos) {
     const [mode, sub] = ADIF_MODE[q.mode] || [q.mode, ''];
     s += (fld('CALL', q.call) + fld('STATION_CALLSIGN', i.call) + fld('BAND', q.band) + fld('MODE', mode) + fld('SUBMODE', sub)
-      + fld('FREQ', q.freq) + fld('MY_GRIDSQUARE', i.grid) + fld('MY_SOTA_REF', i.sota)
-      + fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(','))
+      + fld('FREQ', q.freq) + fld('MY_GRIDSQUARE', i.grid)
+      + fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) + fld('MY_SOTA_REF', i.sota)
       + fld('QSO_DATE', q.date) + fld('TIME_ON', q.time) + fld('RST_RCVD', q.rstR) + fld('RST_SENT', q.rstS)
-      + fld('SOTA_REF', q.sota) + fld('SIG', q.pota ? 'POTA' : '') + fld('SIG_INFO', q.pota)
+      + fld('SIG', q.pota ? 'POTA' : '') + fld('SIG_INFO', q.pota) + fld('SOTA_REF', q.sota)
       + fld('GRIDSQUARE', q.grid) + fld('COMMENT', q.comment)).trimEnd() + ' <EOR>\n';
   }
   return s;
 }
-// ファイル名: 日付-山頂-公園1-jcg-番号.adi（すべて小文字、/ は -）。ADIF一括編集ツールがファイル名から JCC/JCG を読めるように
+// ファイル名: 日付-公園1-山頂-jcg-番号.adi（すべて小文字、/ は -。2026-12-04 から POTA が先）。
+// 昔は ADIF一括編集ツールがファイル名から JCC/JCG を読んでいたが、今の ADIF編集ツールは読まない（仕様 11）。見て分かるように残している
 function fileName(a) {
   const i = a.info;
   const first = a.qsos.slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0];
   const parts = [first ? first.date : utcNow().date];
-  if (i.sota) parts.push(i.sota);
   if (i.parks[0]) parts.push(i.parks[0]);
+  if (i.sota) parts.push(i.sota);
   const m = i.jcc.match(/^(JC[CG])[-_ ]?([0-9][0-9A-Z]*)$/);
   if (m) parts.push(m[1] + '-' + m[2]);
   return parts.join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-') + '.adi';
@@ -851,11 +852,11 @@ document.querySelectorAll('input:not(#comment):not(#eComment)').forEach((el) => 
   el.addEventListener('input', (e) => { if (!e.isComposing) fix(); });
   el.addEventListener('compositionend', () => setTimeout(fix, 0));
 });
-// 記録の画面の入力欄: ほかの所から押して入ったときは中の文字を全部選ぶ（打てばそのまま置き換わる）。
+// 記録の画面・運用の情報の画面・交信を直す画面の入力欄: ほかの所から押して入ったときは中の文字を全部選ぶ（打てばそのまま置き換わる）。
 // もう一度同じ欄を押したら、ふつうどおり押した所にカーソルを置く（2026-12-04 ユーザーの希望）。
 // パソコンは押した瞬間（mousedown）に入り、離したとき（mouseup）に選択が消えるので、入った直後の mouseup だけ止める。
 // スマホは指を離したあとに入るので、入ったときと、その直後の click で選び直す。
-document.querySelectorAll('#logView input').forEach((el) => {
+document.querySelectorAll('#logView input, #infoView input, #qsoDlg input').forEach((el) => {
   let fresh = false;
   el.addEventListener('focus', () => { fresh = true; el.select(); setTimeout(() => { if (fresh) el.select(); }, 0); });
   el.addEventListener('mouseup', (e) => { if (fresh) e.preventDefault(); });
