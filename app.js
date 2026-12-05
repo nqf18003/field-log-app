@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-05-21'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-05-23'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -103,6 +103,29 @@ const normCall = (s) => toHalf(s).trim().toUpperCase().replace(/\s+/g, '');
 // コールサインらしい形か（英字と数字を両方含む 3 文字以上）。おかしくても記録はするが、一覧で赤く出す
 const callOk = (c) => /^[A-Z0-9/]{3,}$/.test(c) && /[0-9]/.test(c) && /[A-Z]/.test(c);
 const normRef = (s) => toHalf(s).trim().toUpperCase().replace(/\s+/g, '');
+// 公園をいくつも入れる欄（自分の公園・相手の POTA。2026-12-05 ユーザーの希望）: カンマ（, 、）・空白で区切る。
+// 「JP-0001,JP-0002」の形にそろえて返す（並びはそのまま。2 回入っていてもここでは消さない＝注意で知らせる）
+const splitRefs = (s) => toHalf(s).toUpperCase().split(/[\s,;]+/).filter(Boolean);
+const normRefs = (s) => splitRefs(s).join(',');
+const PARK_RE = /^[A-Z0-9]{1,4}-\d{4,6}$/;   // POTA の公園番号の形（JP-0001・US-12345 など）
+// 読み取った公園と注意（形がおかしい・同じ公園が 2 回）を返す
+function refCheck(list) {
+  const bad = list.filter((p) => !PARK_RE.test(p));
+  const dup = list.filter((p, k) => list.indexOf(p) !== k);
+  const warns = [];
+  if (bad.length) warns.push(`形を確かめてください: ${bad.join('・')}（区切りはカンマ）`);
+  if (dup.length) warns.push(`同じ公園が 2 回: ${[...new Set(dup)].join('・')}`);
+  return { list, n: list.length, warns };
+}
+// 公園の数の呼び名: 1 つは「1 公園」、2 つ以上は 2fer・3fer…
+const nfer = (n) => (n >= 2 ? `${n}fer` : '1 公園');
+// 欄の下に読み取り結果を出す（例「2fer: JP-0001・JP-0002」。おかしいときは赤で注意も）
+function showRefNote(inputId, noteId) {
+  const el = $(noteId), r = refCheck(splitRefs($(inputId).value));
+  el.hidden = r.n === 0;
+  el.classList.toggle('bad', r.warns.length > 0);
+  el.textContent = r.n ? `${nfer(r.n)}: ${r.list.join('・')}` + (r.warns.length ? '　注意: ' + r.warns.join('。') : '') : '';
+}
 
 // ===================== 入力欄 =====================
 let rstTouched = false;   // RST を手で直したら、モードを変えても上書きしない
@@ -129,6 +152,7 @@ function rememberForm() {
 function clearEntry() {
   for (const id of ['call', 'sotaRef', 'potaRef', 'grid', 'comment']) $(id).value = '';
   setDefaultRst(true);
+  showRefNote('potaRef', 'potaNote');
   updateDupe();
 }
 
@@ -160,7 +184,7 @@ function logQso() {
   const q = {
     id: uid(), call, date, time, freq, band: bandOf(freq), mode: $('mode').value,
     rstS: $('rstS').value.trim(), rstR: $('rstR').value.trim(),
-    sota: normRef($('sotaRef').value), pota: normRef($('potaRef').value),
+    sota: normRef($('sotaRef').value), pota: normRefs($('potaRef').value),
     grid: $('grid').value.trim(), comment: $('comment').value.trim(),
   };
   a.qsos.push(q);
@@ -238,7 +262,7 @@ function render() {
     cell('fq', q.freq);
     // 2 行目（あるときだけ）: P2P・S2S を先に、グリッド・メモ（少し小さく）
     const rest = [];
-    if (q.pota) rest.push(['ref', 'P2P ' + q.pota]);
+    if (q.pota) rest.push(['ref', 'P2P ' + q.pota.split(',').join(' ')]);
     if (q.sota) rest.push(['ref', 'S2S ' + q.sota]);
     if (q.grid) rest.push(['', q.grid]);
     if (q.comment) rest.push(['', q.comment]);
@@ -252,11 +276,12 @@ function render() {
 }
 
 // ===================== 確認の画面 =====================
-function ask(text, yes = 'OK') {
+function ask(text, yes = 'OK', cls = 'danger') {
   return new Promise((resolve) => {
     const dlg = $('askDlg');
     $('askText').textContent = text;
     $('askYes').textContent = yes;
+    $('askYes').className = cls;   // 削除は赤（danger）、書き出しは青（primary）
     const done = (v) => { cleanup(); if (dlg.open) dlg.close(); resolve(v); };
     const onYes = () => done(true), onNo = () => done(false), onClose = () => done(false);
     function cleanup() {
@@ -281,6 +306,7 @@ function openQso(id) {
   editId = id;
   for (const [k, el] of Object.entries(E)) $(el).value = q[k] || '';
   $('eBand').textContent = q.band || '--';
+  showRefNote('ePota', 'ePotaNote');
   $('eMsg').textContent = '';
   $('qsoDlg').showModal();
 }
@@ -301,7 +327,7 @@ $('eSave').addEventListener('click', () => {
   Object.assign(q, {
     call, date, time, freq, band: bandOf(freq), mode: $('eMode').value,
     rstS: $('eRstS').value.trim(), rstR: $('eRstR').value.trim(),
-    sota: normRef($('eSota').value), pota: normRef($('ePota').value),
+    sota: normRef($('eSota').value), pota: normRefs($('ePota').value),
     grid: $('eGrid').value.trim(), comment: $('eComment').value.trim(),
   });
   a.qsos.sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
@@ -429,15 +455,16 @@ function fillInfo(info) {
   $('aGrid').value = info.grid || '';
   $('aSota').value = info.sota || '';
   $('aJcc').value = info.jcc || '';
-  ['aPark1', 'aPark2', 'aPark3'].forEach((el, i) => { $(el).value = info.parks[i] || ''; });
+  $('aParks').value = info.parks.filter(Boolean).join(',');
+  showRefNote('aParks', 'aParksNote');
 }
 function readInfo() {
   const info = {
     call: normCall($('aCall').value), grid: $('aGrid').value.trim(), sota: normRef($('aSota').value),
     jcc: normRef($('aJcc').value),
-    parks: ['aPark1', 'aPark2', 'aPark3'].map((el) => normRef($(el).value)).filter(Boolean),
+    parks: splitRefs($('aParks').value),   // 2026-12-05 から 1 つの欄にカンマで（前は公園 1〜3 の 3 つの欄）
   };
-  while (info.parks.length < 3) info.parks.push('');
+  while (info.parks.length < 3) info.parks.push('');   // 前の記録と同じ形（3 つ以上。空きは ''）にして、直したかどうかを比べられるように
   return info;
 }
 // ボタンの文字を入れる。「|」のところでだけ折り返す（<wbr>。CSS の word-break: keep-all と組。言葉の途中で切れないように）
@@ -456,7 +483,7 @@ function openNewAct() {
   $('aCancel').hidden = true;
   $('delActZone').hidden = true;
   go('info');
-  ($('aCall').value ? $('aPark1') : $('aCall')).focus();
+  ($('aCall').value ? $('aParks') : $('aCall')).focus();
 }
 // 記録の画面の上の帯を押す → 今の運用の情報を直す
 function openEditAct() {
@@ -531,8 +558,9 @@ function renderExportInfo() {
   const n = a ? a.qsos.length : 0;
   $('exportBtn').disabled = n === 0;
   $('shareBtn').disabled = n === 0;
+  const more = n ? exportFiles(a).length - 1 : 0;
   $('exportInfo').textContent = n === 0 ? ''
-    : `ファイル名: ${fileName(a)}　`
+    : `ファイル名: ${fileName(a)}` + (more ? `（ほかに ${more} つ）` : '') + '　'
       + (a.exportedAt >= a.changedAt ? '書き出し済み（その後の変更なし）' : 'まだ書き出していない交信・変更があります');
 }
 
@@ -541,33 +569,82 @@ const enc = new TextEncoder();
 const fld = (name, value) => (value ? `<${name}:${enc.encode(value).length}>${value} ` : '');
 // ログのモード → ADIF の MODE と SUBMODE
 const ADIF_MODE = { DSTAR: ['DIGITALVOICE', 'DSTAR'], FT4: ['MFSK', 'FT4'] };
-function adifText(a) {
-  const i = a.info, parks = i.parks.filter(Boolean);
+// ADIF の中身を作る。opt.myPark: 自分の公園をこれ 1 つにする（POTA 用のファイル）。opt.splitP2P: 相手の公園が 2 つ以上なら公園ごとに行を分ける
+// （POTA の決まり。相手の 2fer・3fer の公園それぞれに記録が付くように）。opt.qsos: 入れる交信（なければ全部）
+function adifText(a, opt = {}) {
+  const i = a.info, parks = opt.myPark ? [opt.myPark] : i.parks.filter(Boolean);
   const now = new Date().toISOString();
   let s = `Field Log ${APP_VER} ${now}\n${fld('ADIF_VER', '3.1.4')}\n${fld('PROGRAMID', 'FieldLog')}\n${fld('PROGRAMVERSION', APP_VER)}\n<EOH>\n\n`;
-  const qsos = a.qsos.slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
+  const qsos = (opt.qsos || a.qsos).slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time));
   for (const q of qsos) {
     const [mode, sub] = ADIF_MODE[q.mode] || [q.mode, ''];
-    s += (fld('CALL', q.call) + fld('STATION_CALLSIGN', i.call) + fld('BAND', q.band) + fld('MODE', mode) + fld('SUBMODE', sub)
-      + fld('FREQ', q.freq) + fld('MY_GRIDSQUARE', i.grid)
-      + fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) + fld('MY_SOTA_REF', i.sota)
-      + fld('QSO_DATE', q.date) + fld('TIME_ON', q.time) + fld('RST_RCVD', q.rstR) + fld('RST_SENT', q.rstS)
-      + fld('SIG', q.pota ? 'POTA' : '') + fld('SIG_INFO', q.pota) + fld('SOTA_REF', q.sota)
-      + fld('GRIDSQUARE', q.grid) + fld('COMMENT', q.comment)).trimEnd() + ' <EOR>\n';
+    const theirs = opt.splitP2P && q.pota ? q.pota.split(',') : [q.pota];
+    for (const tp of theirs) {
+      s += (fld('CALL', q.call) + fld('STATION_CALLSIGN', i.call) + fld('BAND', q.band) + fld('MODE', mode) + fld('SUBMODE', sub)
+        + fld('FREQ', q.freq) + fld('MY_GRIDSQUARE', i.grid)
+        + fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) + fld('MY_SOTA_REF', i.sota)
+        + fld('QSO_DATE', q.date) + fld('TIME_ON', q.time) + fld('RST_RCVD', q.rstR) + fld('RST_SENT', q.rstS)
+        + fld('SIG', tp ? 'POTA' : '') + fld('SIG_INFO', tp) + fld('SOTA_REF', q.sota)
+        + fld('GRIDSQUARE', q.grid) + fld('COMMENT', q.comment)).trimEnd() + ' <EOR>\n';
+    }
   }
   return s;
 }
-// ファイル名: 日付-公園1-山頂-jcg-番号.adi（すべて小文字、/ は -。2026-12-04 から POTA が先）。
+const safeName = (parts) => parts.join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-') + '.adi';
+const firstDate = (a) => { const f = a.qsos.slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0]; return f ? f.date : utcNow().date; };
+// ファイル名: 日付-公園1-公園2-公園3-山頂-jcg-番号.adi（すべて小文字、/ は -。2026-12-04 から POTA が先、2026-12-05 から 2fer・3fer は公園を全部並べる）。
 // 昔は ADIF一括編集ツールがファイル名から JCC/JCG を読んでいたが、今の ADIF編集ツールは読まない（仕様 11）。見て分かるように残している
 function fileName(a) {
   const i = a.info;
-  const first = a.qsos.slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0];
-  const parts = [first ? first.date : utcNow().date];
-  if (i.parks[0]) parts.push(i.parks[0]);
+  const parts = [firstDate(a)];
+  for (const p of i.parks) if (p) parts.push(p);
   if (i.sota) parts.push(i.sota);
   const m = i.jcc.match(/^(JC[CG])[-_ ]?([0-9][0-9A-Z]*)$/);
   if (m) parts.push(m[1] + '-' + m[2]);
-  return parts.join('-').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/-+/g, '-') + '.adi';
+  return safeName(parts);
+}
+// 書き出すファイル（2026-12-05 ユーザーの希望。はじめは選ぶ欄 2 つだったが、分かりにくいのでチェックボックス 3 つにした）。
+// まとめた 1 ファイルはいつも作る。チェックを入れると次も作る（db.exPota・db.exSota・db.exSotaDay に覚える）:
+//   POTA 用（公園ごと。自分の公園を 1 つにし、相手の 2fer は行を分ける。名前は 日付-公園-pota.adi）。POTA は何日分入っていてもよいので日付では分けない
+//   SOTA 用（名前は 日付-山頂-sota.adi）。「UTC の日付ごとに分ける」にチェックがあれば日付ごと、無ければ 1 つ
+// SOTA 用を UTC の日付で分けるかの理由:
+//   分ける: SOTAdata は 1 つのファイルに 2 日分あると、時刻だけで並べて翌日の分が上に来る・「Show my chasers」に 1 日目しか出ない。
+//           分けると表示は直るが、運用が 2 回に数えられ、4 交信未満の日は運用の点数にならない。
+//   分けない: SOTA の決まり（運用の点数は 1 回の山行ごと。General Rules 3.7.1(8)）どおり。表示は上のとおり乱れる。人によって選び方が違うので両方できるようにした
+const sotaDays = (a) => [...new Set(a.qsos.map((q) => q.date))].sort();
+function exportFiles(a) {
+  const files = [{ name: fileName(a), text: () => adifText(a) }];
+  const i = a.info, d0 = firstDate(a);
+  if (db.exPota) for (const p of [...new Set(i.parks.filter(Boolean))]) {
+    files.push({ name: safeName([d0, p, 'pota']), text: () => adifText(a, { myPark: p, splitP2P: true }) });
+  }
+  if (db.exSota && i.sota) {
+    if (!db.exSotaDay) files.push({ name: safeName([d0, i.sota, 'sota']), text: () => adifText(a) });
+    else for (const d of sotaDays(a)) files.push({ name: safeName([d, i.sota, 'sota']), text: () => adifText(a, { qsos: a.qsos.filter((q) => q.date === d) }) });
+  }
+  return files;
+}
+// 書き出す前の確認（2026-12-05 ユーザーの希望）: 2fer・3fer のとき・注意があるとき・ファイルが 2 つ以上のときに出す。やめたら false
+async function confirmExport(a, files, verb, yes) {
+  const lines = [];
+  const mine = refCheck(a.info.parks.filter(Boolean));
+  if (mine.n >= 2) lines.push(`${nfer(mine.n)} です: ${mine.list.join('・')}`);
+  const warns = mine.warns.map((w) => '自分の公園: ' + w);
+  for (const q of a.qsos) {
+    if (!q.pota) continue;
+    for (const w of refCheck(q.pota.split(',')).warns) warns.push(`${q.call}（${fmtTime(q.time)}）の相手の POTA: ${w}`);
+  }
+  // SOTA 用を日付で分けるとき、4 交信未満の日はその日の分だけでは運用の点数にならない
+  if (db.exSota && db.exSotaDay && a.info.sota && sotaDays(a).length > 1) {
+    for (const d of sotaDays(a)) {
+      const n = a.qsos.filter((q) => q.date === d).length;
+      if (n < 4) warns.push(`SOTA: ${fmtDate(d)}（UTC）は ${n} 交信だけです（4 交信未満なので、分けたこの日の分は運用の点数になりません）`);
+    }
+  }
+  if (warns.length) lines.push('注意:\n' + warns.map((w) => '・' + w).join('\n'));
+  if (files.length > 1) lines.push(`作るファイル（${files.length} つ）:\n` + files.map((f) => '・' + f.name).join('\n'));
+  if (!lines.length) return true;
+  return ask(lines.join('\n\n') + `\n\n${verb}か？`, yes, 'primary');
 }
 function markExported(a) {
   a.exportedAt = Date.now();
@@ -575,41 +652,58 @@ function markExported(a) {
   renderExportInfo();
   renderActList();
 }
-$('exportBtn').addEventListener('click', () => {
-  const a = curAct();
-  if (!a || !a.qsos.length) return;
-  const blob = new Blob([adifText(a)], { type: 'application/octet-stream' });
+function download(name, text) {
+  const blob = new Blob([text], { type: 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = fileName(a);
+  link.download = name;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+$('exportBtn').addEventListener('click', async () => {
+  const a = curAct();
+  if (!a || !a.qsos.length) return;
+  const files = exportFiles(a);
+  if (!(await confirmExport(a, files, '書き出します', '書き出す'))) return;
+  // いくつも続けてダウンロードすると、スマホの Chrome は 1 回目に「複数のファイルのダウンロード」を許可するか聞く
+  for (let k = 0; k < files.length; k++) { if (k) await sleep(400); download(files[k].name, files[k].text()); }
   markExported(a);
 });
 // ほかのアプリへ送る（Android の共有。Google ドライブ・Gmail など、選んだアプリにだけ渡す）。
 // Android の Chrome は、決まった種類（.txt など）のファイルしか共有させてくれず、.adi は「送れません」になる（2026-11-24 ユーザーが気づいた）。
-// そのため名前の後ろに .txt を付けて送る（例: 20261108-ja-wk-079.adi.txt）。ADIF一括編集ツールは .txt も開ける
-function shareFile(a) {
-  return new File([adifText(a)], fileName(a) + '.txt', { type: 'text/plain' });
-}
+// そのため名前の後ろに .txt を付けて送る（例: 20261108-ja-wk-079.adi.txt）。ADIF編集ツールは .txt も開ける。「全部」のときはまとめて送る
+const shareFiles = (files) => files.map((f) => new File([f.text()], f.name + '.txt', { type: 'text/plain' }));
+const shareFile = (a) => shareFiles(exportFiles(a).slice(0, 1))[0];
 try {
   if (navigator.canShare && navigator.canShare({ files: [new File(['x'], 'test.adi.txt', { type: 'text/plain' })] })) $('shareBtn').hidden = false;
 } catch (e) { /* 共有できない端末 */ }
 $('shareBtn').addEventListener('click', async () => {
   const a = curAct();
   if (!a || !a.qsos.length) return;
-  const file = shareFile(a);
+  const list = exportFiles(a);
+  if (!(await confirmExport(a, list, '送ります', '送る'))) return;
+  const files = shareFiles(list);
   try {
-    if (navigator.canShare && !navigator.canShare({ files: [file] })) throw new Error('この端末では、ファイルを共有できません。「ADIF を書き出す」を使ってください。');
-    await navigator.share({ files: [file], title: file.name });
+    if (navigator.canShare && !navigator.canShare({ files })) throw new Error('この端末では、ファイルを共有できません。「ADIF を書き出す」を使ってください。');
+    await navigator.share({ files, title: files[0].name });
     markExported(a);
   } catch (e) {
     if (e.name !== 'AbortError') $('exportInfo').textContent = '送れませんでした: ' + e.message;
   }
 });
+// 書き出すファイルの選び方を覚える
+// 「SOTA 用を UTC の日付ごとに分ける」は「SOTA 用のファイルも作る」にチェックがあるときだけ押せる
+const showExOpts = () => {
+  $('exPota').checked = !!db.exPota; $('exSota').checked = !!db.exSota; $('exSotaDay').checked = !!db.exSotaDay;
+  $('exSotaDay').disabled = !db.exSota;
+  $('exSotaDay').closest('label').classList.toggle('off', !db.exSota);
+};
+for (const id of ['exPota', 'exSota', 'exSotaDay']) {
+  $(id).addEventListener('change', () => { db[id] = $(id).checked; saveDb(); showExOpts(); renderExportInfo(); });
+}
 
 // ===================== IC-705（Web Bluetooth） =====================
 const SERVICE_UUID = '14cf8001-1ec2-d408-1b04-2eb270f14203';
@@ -876,7 +970,7 @@ function paintSel(el) {
   el.style.setProperty('--selw', Math.max(0, Math.ceil(w) + 1) + 'px');
   el.style.setProperty('--selh', Math.round(fs * 1.3) + 'px');
 }
-document.querySelectorAll('#logView input, #infoView input, #qsoDlg input').forEach((el) => {
+document.querySelectorAll('#logView input:not([type=checkbox]), #infoView input, #qsoDlg input').forEach((el) => {
   let fresh = false, armed = false;
   const disarm = () => { armed = false; el.classList.remove('allsel'); };
   el.addEventListener('focus', () => {
@@ -960,6 +1054,13 @@ setInterval(tick, 1000);
 
 loadDb();
 if (db.cur && !curAct()) db.cur = null;
+// 前の版（選ぶ欄。未公開の試し）の設定を引き継ぐ。「SOTA 用を日付ごとに分ける」のはじめの値はチェックあり
+if (db.exportMode !== undefined) { db.exPota = db.exSota = db.exportMode === 'all'; delete db.exportMode; }
+if (db.sotaSplit !== undefined) { db.exSotaDay = db.sotaSplit !== 'one'; delete db.sotaSplit; }
+if (db.exSotaDay === undefined) db.exSotaDay = true;
+showExOpts();
+// 公園の欄: 打つたびに、読み取った公園を欄の下に出す
+for (const [inp, note] of [['aParks', 'aParksNote'], ['potaRef', 'potaNote'], ['ePota', 'ePotaNote']]) $(inp).addEventListener('input', () => showRefNote(inp, note));
 $('freq').value = db.form.freq || '';
 $('mode').value = db.form.mode || 'CW';
 setDefaultRst(true);

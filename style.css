@@ -92,6 +92,17 @@ input.allsel {
 /* 英数字の欄は等幅の字（メモだけはふつうの字）。例の文字（placeholder）は日本語が混じるのでふつうの字 */
 input:not(#comment):not(#eComment), select, output { font-family: var(--mono); }
 input::placeholder { font-family: var(--sans); }
+/* 公園の欄の下の読み取り結果（2fer: JP-0001・JP-0002 など）。おかしいときは赤 */
+.refnote { display: block; margin-top: 2px; font-size: 15px; color: var(--ok); }
+.refnote.bad { color: var(--danger); font-weight: 600; }
+.wide2 { grid-column: 1 / -1; }
+.exopts { border: 0; margin: 0 0 8px; padding: 0; }
+.exopts legend { font-size: 13px; padding: 0; margin-bottom: 2px; }
+.exopts .chk { flex-direction: row; align-items: center; gap: 8px; font-size: 15px; color: var(--fg); min-height: 36px; cursor: pointer; }
+.exopts .chk input { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+.exopts .chk.sub2 { padding-left: 30px; }
+.exopts .chk.off { opacity: 0.45; }
+#askText { white-space: pre-line; }
 .dupe { margin-top: 6px; padding: 8px 10px; border-radius: 8px; font-size: 15px; background: var(--warn-bg); color: var(--warn-fg); }
 .dupe.bad { background: var(--bad-bg); color: var(--bad-fg); font-weight: 600; }
 

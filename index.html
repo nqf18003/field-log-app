@@ -32,14 +32,14 @@
     <details class="card help">
       <summary>使い方</summary>
       <ol>
-        <li>「新しい運用を始める」で、自分のコールサイン・公園（POTA）・山頂（SOTA）などを入れて「保存して記録を始める」。</li>
+        <li>「新しい運用を始める」で、自分のコールサイン・公園（POTA）・山頂（SOTA）などを入れて「保存して記録を始める」。2fer・3fer は公園をカンマ（,）で区切って入れます（例: JP-0001,JP-0002）。欄の下に、読み取った公園が出ます。相手の POTA の欄も同じです。</li>
         <li>相手のコールサインを入れて「記録する」（キーボードの完了でも記録します）。日付と時刻（UTC）は記録した瞬間のものが入ります。
           周波数は一度入れると、変えるまでそのまま残ります（空でも記録できます）。コールサインの形がおかしくても記録し、一覧では赤で表示します。</li>
         <li>同じ局と、この運用ですでに交信していると、コールサインの下に知らせが出ます（同じバンド・モードなら赤）。</li>
         <li>入力を消すときは、「→クリア」のつまみを右の端まですべらせます（押しただけでは消えません。記録した交信は消えません）。</li>
         <li>メモ以外の欄は半角の英数字になります（全角で打っても、自動で半角に直します）。</li>
         <li>下の「無線機」の「IC-705 に接続」で、周波数とモードを無線機から読んで自動で入れます。</li>
-        <li>運用が終わったら、下の「書き出し」の「ADIF を書き出す」。家で ADIF一括編集ツールに読み込んで、POTA・SOTA 用に分けます。</li>
+        <li>運用が終わったら、下の「書き出し」の「ADIF を書き出す」。「書き出すファイル」のチェックを入れると、まとめたファイルに加えて、POTA 用（公園ごと）や SOTA 用のファイルも作ります。SOTA 用は、UTC の日付をまたいだとき日付ごとに分けるかどうかも選べます（スマホの Chrome では、はじめに「複数のファイルのダウンロード」を許可してください）。「まとめた 1 ファイル」のときは、家で ADIF編集ツールに読み込んで分けます。</li>
         <li>前の運用は、この一覧から押すと開けます（交信の追加・直す・書き出し）。</li>
       </ol>
       <p class="muted">記録はこのスマホのブラウザーの中だけに保存します（どこにも送りません）。ブラウザーのデータを消すと記録も消えるので、運用のあとは書き出してください。</p>
@@ -53,9 +53,8 @@
       <div class="row2">
         <label>自分のコールサイン<input id="aCall" placeholder="例: JA1xxx/1" autocapitalize="characters" autocomplete="off"></label>
         <label>自分のグリッド<input id="aGrid" placeholder="例: PM95ur" autocomplete="off" maxlength="8"></label>
-        <label>公園 1（POTA）<input id="aPark1" placeholder="例: JP-0001" autocapitalize="characters" autocomplete="off"></label>
-        <label>公園 2<input id="aPark2" placeholder="2fer のとき" autocapitalize="characters" autocomplete="off"></label>
-        <label>公園 3<input id="aPark3" placeholder="3fer のとき" autocapitalize="characters" autocomplete="off"></label>
+        <label class="wide2">公園（POTA）<input id="aParks" placeholder="例: JP-0001　2fer は JP-0001,JP-0002" autocapitalize="characters" autocomplete="off">
+          <span id="aParksNote" class="refnote" role="status" hidden></span></label>
         <label>山頂（SOTA）<input id="aSota" placeholder="例: JA/TK-001" autocapitalize="characters" autocomplete="off"></label>
         <label>JCC/JCG<input id="aJcc" placeholder="例: JCC1001" autocapitalize="characters" autocomplete="off"></label>
       </div>
@@ -109,7 +108,8 @@
       <details id="more" open>
         <summary>相手の POTA・SOTA・グリッド・メモ</summary>
         <div class="row2">
-          <label>相手の POTA<input id="potaRef" placeholder="例: JP-0001" autocapitalize="characters" autocomplete="off"></label>
+          <label>相手の POTA<input id="potaRef" placeholder="例: JP-0001" autocapitalize="characters" autocomplete="off">
+            <span id="potaNote" class="refnote" role="status" hidden></span></label>
           <label>相手の SOTA<input id="sotaRef" placeholder="例: JA/NN-001" autocapitalize="characters" autocomplete="off"></label>
           <label>グリッド<input id="grid" placeholder="例: PM74" autocapitalize="characters" autocomplete="off" maxlength="8"></label>
           <label>メモ<input id="comment" autocomplete="off"></label>
@@ -138,6 +138,12 @@
         <button type="button" id="connBtn">IC-705 に接続</button>
       </div>
       <h3 class="mhead">書き出し</h3>
+      <fieldset class="exopts">
+        <legend>書き出すファイル（まとめた 1 ファイルはいつも作ります）</legend>
+        <label class="chk"><input type="checkbox" id="exPota"> POTA 用のファイルも作る（公園ごと）</label>
+        <label class="chk"><input type="checkbox" id="exSota"> SOTA 用のファイルも作る</label>
+        <label class="chk sub2"><input type="checkbox" id="exSotaDay"> SOTA 用を UTC の日付ごとに分ける</label>
+      </fieldset>
       <div class="mrow">
         <button type="button" id="exportBtn">ADIF を書き出す</button>
         <button type="button" id="shareBtn" hidden>ほかのアプリへ送る</button>
@@ -166,7 +172,8 @@
       <label>バンド<output id="eBand">--</output></label>
       <label>RST 送った<input id="eRstS" inputmode="numeric" maxlength="4"></label>
       <label>RST もらった<input id="eRstR" inputmode="numeric" maxlength="4"></label>
-      <label>相手の POTA<input id="ePota" autocapitalize="characters"></label>
+      <label>相手の POTA<input id="ePota" autocapitalize="characters">
+        <span id="ePotaNote" class="refnote" role="status" hidden></span></label>
       <label>相手の SOTA<input id="eSota" autocapitalize="characters"></label>
       <label>グリッド<input id="eGrid" autocapitalize="characters" maxlength="8"></label>
       <label>メモ<input id="eComment"></label>
