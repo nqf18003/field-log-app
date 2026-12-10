@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-05-23'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-10-24'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -569,8 +569,11 @@ const enc = new TextEncoder();
 const fld = (name, value) => (value ? `<${name}:${enc.encode(value).length}>${value} ` : '');
 // ログのモード → ADIF の MODE と SUBMODE
 const ADIF_MODE = { DSTAR: ['DIGITALVOICE', 'DSTAR'], FT4: ['MFSK', 'FT4'] };
-// ADIF の中身を作る。opt.myPark: 自分の公園をこれ 1 つにする（POTA 用のファイル）。opt.splitP2P: 相手の公園が 2 つ以上なら公園ごとに行を分ける
-// （POTA の決まり。相手の 2fer・3fer の公園それぞれに記録が付くように）。opt.qsos: 入れる交信（なければ全部）
+// ADIF の中身を作る。公園は、ふつうは新しい項目（自分 MY_POTA_REF・相手 POTA_REF。2fer 以上はカンマでつないで 1 行）に書く（2026-12-10 から。
+// POTA は 2026-11-12 から MY_POTA_REF・POTA_REF を読む。pota.app の変更履歴）。
+// opt.legacy: 従来の項目（MY_SIG=POTA・MY_SIG_INFO、相手は SIG=POTA・SIG_INFO）で書く。opt.myPark: 自分の公園をこれ 1 つにする（従来の方法の公園ごとのファイル）。
+// opt.splitP2P: 相手の公園が 2 つ以上なら公園ごとに行を分ける（従来の方法の決まり。相手の 2fer・3fer の公園それぞれに記録が付くように）。opt.qsos: 入れる交信（なければ全部）
+// @都道府県（例 JP-1234@JP-OS）は入れたまま書く
 function adifText(a, opt = {}) {
   const i = a.info, parks = opt.myPark ? [opt.myPark] : i.parks.filter(Boolean);
   const now = new Date().toISOString();
@@ -582,9 +585,10 @@ function adifText(a, opt = {}) {
     for (const tp of theirs) {
       s += (fld('CALL', q.call) + fld('STATION_CALLSIGN', i.call) + fld('BAND', q.band) + fld('MODE', mode) + fld('SUBMODE', sub)
         + fld('FREQ', q.freq) + fld('MY_GRIDSQUARE', i.grid)
-        + fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) + fld('MY_SOTA_REF', i.sota)
+        + (opt.legacy ? fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) : fld('MY_POTA_REF', parks.join(',')))
+        + fld('MY_SOTA_REF', i.sota)
         + fld('QSO_DATE', q.date) + fld('TIME_ON', q.time) + fld('RST_RCVD', q.rstR) + fld('RST_SENT', q.rstS)
-        + fld('SIG', tp ? 'POTA' : '') + fld('SIG_INFO', tp) + fld('SOTA_REF', q.sota)
+        + (opt.legacy ? fld('SIG', tp ? 'POTA' : '') + fld('SIG_INFO', tp) : fld('POTA_REF', tp)) + fld('SOTA_REF', q.sota)
         + fld('GRIDSQUARE', q.grid) + fld('COMMENT', q.comment)).trimEnd() + ' <EOR>\n';
     }
   }
@@ -594,33 +598,33 @@ const safeName = (parts) => parts.join('-').toLowerCase().replace(/[^a-z0-9-]+/g
 const firstDate = (a) => { const f = a.qsos.slice().sort((x, y) => (x.date + x.time).localeCompare(y.date + y.time))[0]; return f ? f.date : utcNow().date; };
 // ファイル名: 日付-公園1-公園2-公園3-山頂-jcg-番号.adi（すべて小文字、/ は -。2026-12-04 から POTA が先、2026-12-05 から 2fer・3fer は公園を全部並べる）。
 // 昔は ADIF一括編集ツールがファイル名から JCC/JCG を読んでいたが、今の ADIF編集ツールは読まない（仕様 11）。見て分かるように残している
-function fileName(a) {
+// day: 日付を替えるとき（UTC の日付ごとのファイル）
+function fileName(a, day, tail) {
   const i = a.info;
-  const parts = [firstDate(a)];
+  const parts = [day || firstDate(a)];
   for (const p of i.parks) if (p) parts.push(p);
   if (i.sota) parts.push(i.sota);
   const m = i.jcc.match(/^(JC[CG])[-_ ]?([0-9][0-9A-Z]*)$/);
   if (m) parts.push(m[1] + '-' + m[2]);
+  if (tail) parts.push(tail);
   return safeName(parts);
 }
-// 書き出すファイル（2026-12-05 ユーザーの希望。はじめは選ぶ欄 2 つだったが、分かりにくいのでチェックボックス 3 つにした）。
-// まとめた 1 ファイルはいつも作る。チェックを入れると次も作る（db.exPota・db.exSota・db.exSotaDay に覚える）:
-//   POTA 用（公園ごと。自分の公園を 1 つにし、相手の 2fer は行を分ける。名前は 日付-公園-pota.adi）。POTA は何日分入っていてもよいので日付では分けない
-//   SOTA 用（名前は 日付-山頂-sota.adi）。「UTC の日付ごとに分ける」にチェックがあれば日付ごと、無ければ 1 つ
-// SOTA 用を UTC の日付で分けるかの理由:
-//   分ける: SOTAdata は 1 つのファイルに 2 日分あると、時刻だけで並べて翌日の分が上に来る・「Show my chasers」に 1 日目しか出ない。
-//           分けると表示は直るが、運用が 2 回に数えられ、4 交信未満の日は運用の点数にならない。
-//   分けない: SOTA の決まり（運用の点数は 1 回の山行ごと。General Rules 3.7.1(8)）どおり。表示は上のとおり乱れる。人によって選び方が違うので両方できるようにした
-const sotaDays = (a) => [...new Set(a.qsos.map((q) => q.date))].sort();
+// 書き出すファイル（2026-12-05 ユーザーの希望でチェックボックスにした。2026-12-10 に作り直した）。
+// まとめた 1 ファイル（新しい項目 MY_POTA_REF・POTA_REF）はいつも作る。POTA にも SOTA にもそのまま上げられる。チェックを入れると次も作る（db.exLegacy・db.exUtc に覚える）:
+//   従来の方法（MY_SIG・MY_SIG_INFO。公園ごと。自分の公園を 1 つにし、相手の 2fer は行を分ける。名前は 日付-公園-pota.adi）。何日分入っていてもよいので日付では分けない
+//   UTC の日付ごと（新しい項目。名前は まとめた 1 ファイルと同じ並びでその日の日付、最後に -utc）。日付をまたがない運用では作らない（まとめた 1 ファイルと同じになるため）
+// UTC の日付で分ける理由: SOTAdata は 1 つのファイルに 2 日分あると、時刻だけで並べて翌日の分が上に来る・「Show my chasers」に 1 日目しか出ない。
+//   日付ごとに保管したい人もいる。SOTA の決まり（運用の点数は 1 回の山行ごと）どおり分けない人もいるので選べるようにした
+const utcDays = (a) => [...new Set(a.qsos.map((q) => q.date))].sort();
 function exportFiles(a) {
   const files = [{ name: fileName(a), text: () => adifText(a) }];
   const i = a.info, d0 = firstDate(a);
-  if (db.exPota) for (const p of [...new Set(i.parks.filter(Boolean))]) {
-    files.push({ name: safeName([d0, p, 'pota']), text: () => adifText(a, { myPark: p, splitP2P: true }) });
+  if (db.exLegacy) for (const p of [...new Set(i.parks.filter(Boolean))]) {
+    files.push({ name: safeName([d0, p, 'pota']), text: () => adifText(a, { legacy: true, myPark: p, splitP2P: true }) });
   }
-  if (db.exSota && i.sota) {
-    if (!db.exSotaDay) files.push({ name: safeName([d0, i.sota, 'sota']), text: () => adifText(a) });
-    else for (const d of sotaDays(a)) files.push({ name: safeName([d, i.sota, 'sota']), text: () => adifText(a, { qsos: a.qsos.filter((q) => q.date === d) }) });
+  const days = utcDays(a);
+  if (db.exUtc && days.length > 1) for (const d of days) {
+    files.push({ name: fileName(a, d, 'utc'), text: () => adifText(a, { qsos: a.qsos.filter((q) => q.date === d) }) });
   }
   return files;
 }
@@ -633,13 +637,6 @@ async function confirmExport(a, files, verb, yes) {
   for (const q of a.qsos) {
     if (!q.pota) continue;
     for (const w of refCheck(q.pota.split(',')).warns) warns.push(`${q.call}（${fmtTime(q.time)}）の相手の POTA: ${w}`);
-  }
-  // SOTA 用を日付で分けるとき、4 交信未満の日はその日の分だけでは運用の点数にならない
-  if (db.exSota && db.exSotaDay && a.info.sota && sotaDays(a).length > 1) {
-    for (const d of sotaDays(a)) {
-      const n = a.qsos.filter((q) => q.date === d).length;
-      if (n < 4) warns.push(`SOTA: ${fmtDate(d)}（UTC）は ${n} 交信だけです（4 交信未満なので、分けたこの日の分は運用の点数になりません）`);
-    }
   }
   if (warns.length) lines.push('注意:\n' + warns.map((w) => '・' + w).join('\n'));
   if (files.length > 1) lines.push(`作るファイル（${files.length} つ）:\n` + files.map((f) => '・' + f.name).join('\n'));
@@ -695,13 +692,8 @@ $('shareBtn').addEventListener('click', async () => {
   }
 });
 // 書き出すファイルの選び方を覚える
-// 「SOTA 用を UTC の日付ごとに分ける」は「SOTA 用のファイルも作る」にチェックがあるときだけ押せる
-const showExOpts = () => {
-  $('exPota').checked = !!db.exPota; $('exSota').checked = !!db.exSota; $('exSotaDay').checked = !!db.exSotaDay;
-  $('exSotaDay').disabled = !db.exSota;
-  $('exSotaDay').closest('label').classList.toggle('off', !db.exSota);
-};
-for (const id of ['exPota', 'exSota', 'exSotaDay']) {
+const showExOpts = () => { $('exLegacy').checked = !!db.exLegacy; $('exUtc').checked = !!db.exUtc; };
+for (const id of ['exLegacy', 'exUtc']) {
   $(id).addEventListener('change', () => { db[id] = $(id).checked; saveDb(); showExOpts(); renderExportInfo(); });
 }
 
@@ -1054,10 +1046,14 @@ setInterval(tick, 1000);
 
 loadDb();
 if (db.cur && !curAct()) db.cur = null;
-// 前の版（選ぶ欄。未公開の試し）の設定を引き継ぐ。「SOTA 用を日付ごとに分ける」のはじめの値はチェックあり
+// 前の版の設定を引き継ぐ（2026-12-10）。「POTA 用（公園ごと）」→ 従来の方法でも書き出す。
+// UTC の日付ごとは「SOTA 用」と「日付ごとに分ける」が両方チェックありのときだけ（ほかは なし。急にファイルが増えないように）
 if (db.exportMode !== undefined) { db.exPota = db.exSota = db.exportMode === 'all'; delete db.exportMode; }
 if (db.sotaSplit !== undefined) { db.exSotaDay = db.sotaSplit !== 'one'; delete db.sotaSplit; }
-if (db.exSotaDay === undefined) db.exSotaDay = true;
+if (db.exPota !== undefined || db.exSota !== undefined || db.exSotaDay !== undefined) {
+  db.exLegacy = !!db.exPota; db.exUtc = !!(db.exSota && db.exSotaDay);
+  delete db.exPota; delete db.exSota; delete db.exSotaDay;
+}
 showExOpts();
 // 公園の欄: 打つたびに、読み取った公園を欄の下に出す
 for (const [inp, note] of [['aParks', 'aParksNote'], ['potaRef', 'potaNote'], ['ePota', 'ePotaNote']]) $(inp).addEventListener('input', () => showRefNote(inp, note));
