@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-10-25'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-10-26'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -585,13 +585,14 @@ function adifText(a, opt = {}) {
     const [mode, sub] = ADIF_MODE[q.mode] || [q.mode, ''];
     const theirs = opt.splitP2P && q.pota ? q.pota.split(',') : [q.pota];
     for (const tp of theirs) {
+      // 項目の順は ADIF編集ツール（adif-bulk-editor）の初めの並び順にそろえる（2026-12-10 v-26。ユーザーの希望）。
+      // そこに無い SUBMODE は MODE の後ろ、MY_POTA_REF・POTA_REF は MY_SIG・SIG の位置、COMMENT は最後（QSLMSG の位置）
       s += (fld('CALL', q.call) + fld('STATION_CALLSIGN', i.call) + fld('BAND', q.band) + fld('MODE', mode) + fld('SUBMODE', sub)
-        + fld('FREQ', q.freq) + fld('MY_GRIDSQUARE', i.grid)
-        + (opt.legacy ? fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) : fld('MY_POTA_REF', parks.join(',')))
-        + fld('MY_SOTA_REF', i.sota)
-        + fld('QSO_DATE', q.date) + fld('TIME_ON', q.time) + fld('RST_RCVD', q.rstR) + fld('RST_SENT', q.rstS)
-        + (opt.legacy ? fld('SIG', tp ? 'POTA' : '') + fld('SIG_INFO', tp) : fld('POTA_REF', tp)) + fld('SOTA_REF', q.sota)
-        + fld('GRIDSQUARE', q.grid) + fld('COMMENT', q.comment)).trimEnd() + ' <EOR>\n';
+        + fld('FREQ', q.freq) + fld('QSO_DATE', q.date) + fld('TIME_ON', q.time) + fld('RST_SENT', q.rstS) + fld('RST_RCVD', q.rstR)
+        + (opt.legacy ? fld('MY_SIG', parks.length ? 'POTA' : '') + fld('MY_SIG_INFO', parks.join(',')) + fld('SIG', tp ? 'POTA' : '') + fld('SIG_INFO', tp)
+          : fld('MY_POTA_REF', parks.join(',')) + fld('POTA_REF', tp))
+        + fld('MY_SOTA_REF', i.sota) + fld('SOTA_REF', q.sota) + fld('MY_GRIDSQUARE', i.grid) + fld('GRIDSQUARE', q.grid)
+        + fld('COMMENT', q.comment)).trimEnd() + ' <EOR>\n';
     }
   }
   return s;
