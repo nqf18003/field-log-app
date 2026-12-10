@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-10-24'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-10-25'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -107,7 +107,9 @@ const normRef = (s) => toHalf(s).trim().toUpperCase().replace(/\s+/g, '');
 // 「JP-0001,JP-0002」の形にそろえて返す（並びはそのまま。2 回入っていてもここでは消さない＝注意で知らせる）
 const splitRefs = (s) => toHalf(s).toUpperCase().split(/[\s,;]+/).filter(Boolean);
 const normRefs = (s) => splitRefs(s).join(',');
-const PARK_RE = /^[A-Z0-9]{1,4}-\d{4,6}$/;   // POTA の公園番号の形（JP-0001・US-12345 など）
+// POTA の公園番号の形（JP-0001・US-12345 など）。後ろに @地域コード（JP-0023@JP-OS など。@XX-YY の形）を付けてもよい（2026-12-10 v-25）。
+// 地域コードが本当にあるかまでは調べない（形だけ。付けるかはユーザーの責任。読まれなければ POTA に登録する前に直せる）
+const PARK_RE = /^[A-Z0-9]{1,4}-\d{4,6}(@[A-Z0-9]{1,4}-[A-Z0-9]{1,3})?$/;
 // 読み取った公園と注意（形がおかしい・同じ公園が 2 回）を返す
 function refCheck(list) {
   const bad = list.filter((p) => !PARK_RE.test(p));

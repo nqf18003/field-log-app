@@ -100,6 +100,9 @@ input::placeholder { font-family: var(--sans); }
 .exopts legend { font-size: 13px; padding: 0; margin-bottom: 2px; }
 .exopts .chk { flex-direction: row; align-items: center; gap: 8px; font-size: 15px; color: var(--fg); min-height: 36px; cursor: pointer; }
 .exopts .chk input { width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+.exopts .exnote { margin: 0 0 4px; font-size: 13px; color: var(--muted); }
+.exopts .chk span { display: flex; flex-direction: column; padding: 4px 0; line-height: 1.35; }
+.exopts .chk small { font-size: 13px; color: var(--muted); }
 .exopts .chk.sub2 { padding-left: 30px; }
 .exopts .chk.off { opacity: 0.45; }
 #askText { white-space: pre-line; }

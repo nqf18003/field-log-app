@@ -39,7 +39,7 @@
         <li>入力を消すときは、「→クリア」のつまみを右の端まですべらせます（押しただけでは消えません。記録した交信は消えません）。</li>
         <li>メモ以外の欄は半角の英数字になります（全角で打っても、自動で半角に直します）。</li>
         <li>下の「無線機」の「IC-705 に接続」で、周波数とモードを無線機から読んで自動で入れます。</li>
-        <li>運用が終わったら、下の「書き出し」の「ADIF を書き出す」。まとめた 1 ファイルを作ります。公園は新しい項目（MY_POTA_REF・POTA_REF）に書くので、2fer 以上でもそのまま POTA に上げられます。SOTA にもそのまま上げられます。「書き出すファイル」のチェックを入れると、従来の項目（MY_SIG・MY_SIG_INFO）で公園ごとに分けたファイルや、UTC の日付ごとに分けたファイルも作ります（スマホの Chrome では、はじめに「複数のファイルのダウンロード」を許可してください）。新しい項目を読まないソフトで使うときは、従来の方法のファイルを使ってください。</li>
+        <li>運用が終わったら、下の「書き出し」の「ADIF を書き出す」。まとめた 1 ファイルを作ります。公園は MY_POTA_REF・POTA_REF に書くので、2fer 以上でもこの 1 ファイルを POTA に上げられます。SOTA にもそのまま上げられます。「書き出すファイル」のチェックを入れると、従来の方法（MY_SIG・MY_SIG_INFO。2fer 以上は公園ごとにファイルを分ける）のファイルや、UTC の日付ごとに分けたファイルも作ります（スマホの Chrome では、はじめに「複数のファイルのダウンロード」を許可してください）。新しい項目を読まないソフトで使うときは、従来の方法のファイルを使ってください。</li>
         <li>前の運用は、この一覧から押すと開けます（交信の追加・直す・書き出し）。</li>
       </ol>
       <p class="muted">記録はこのスマホのブラウザーの中だけに保存します（どこにも送りません）。ブラウザーのデータを消すと記録も消えるので、運用のあとは書き出してください。</p>
@@ -139,9 +139,10 @@
       </div>
       <h3 class="mhead">書き出し</h3>
       <fieldset class="exopts">
-        <legend>書き出すファイル（まとめた 1 ファイルはいつも作ります。公園は MY_POTA_REF・POTA_REF に書き、2fer 以上でも 1 つのファイル）</legend>
-        <label class="chk"><input type="checkbox" id="exLegacy"> POTA のログは従来の方法でも書き出す（MY_SIG・MY_SIG_INFO。2fer 以上のときは公園ごと）</label>
-        <label class="chk"><input type="checkbox" id="exUtc"> UTC の日付ごとに分けたファイルも作る</label>
+        <legend>書き出すファイル</legend>
+        <p class="exnote">まとめた 1 ファイルはいつも作ります。公園は MY_POTA_REF・POTA_REF に書きます。</p>
+        <label class="chk"><input type="checkbox" id="exLegacy"><span>POTA のログを従来の方法でも書き出す<small>MY_SIG・MY_SIG_INFO を使い、2fer 以上のときは公園ごとにファイルを分けます</small></span></label>
+        <label class="chk"><input type="checkbox" id="exUtc"><span>UTC の日付ごとに分けたファイルも作る<small>日付をまたいだ運用のときだけ作ります</small></span></label>
       </fieldset>
       <div class="mrow">
         <button type="button" id="exportBtn">ADIF を書き出す</button>
