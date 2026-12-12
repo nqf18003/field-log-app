@@ -202,3 +202,10 @@ input::placeholder { font-family: var(--sans); }
   .row3 { grid-template-columns: 1fr 1fr; }
   .row3 label:nth-child(3) { grid-column: 1 / 3; }
 }
+
+/* タブレット（幅 600px 以上）: 携帯と同じ配置のまま、全体を 1.4 倍にして画面いっぱいに使う（2026-12-12 ユーザーの希望。縦向きで使う）。
+   zoom は html にかけるので、画面の幅で決まる @media は変わらない。指でつまみを動かす処理は app.js の uiZoom() で割り戻す */
+@media (min-width: 600px) {
+  html { zoom: 1.4; }
+  main { max-width: none; }
+}

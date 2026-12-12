@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
 'use strict';
 
-const APP_VER = '2026-12-10-26'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-12-27'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -1007,14 +1007,16 @@ $('qsoForm').addEventListener('submit', (e) => { e.preventDefault(); logQso(); }
   const MIN = 3;
   let drag = null;
   const maxPos = () => box.clientWidth - thumb.offsetWidth - 3;
+  // タブレットでは html に zoom がかかる（style.css）。指の動き（画面の px）を CSS の px に直す
+  const uiZoom = () => parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
   box.addEventListener('pointerdown', (e) => {
     try { box.setPointerCapture(e.pointerId); } catch (err) { /* 無視 */ }
-    drag = { x: e.clientX, pos: MIN, max: maxPos() };
+    drag = { x: e.clientX, z: uiZoom(), pos: MIN, max: maxPos() };
     box.classList.add('dragging');
   });
   box.addEventListener('pointermove', (e) => {
     if (!drag) return;
-    drag.pos = Math.max(MIN, Math.min(drag.max, MIN + (e.clientX - drag.x)));
+    drag.pos = Math.max(MIN, Math.min(drag.max, MIN + (e.clientX - drag.x) / drag.z));
     thumb.style.left = drag.pos + 'px';
     const armed = drag.pos >= MIN + (drag.max - MIN) * 0.75;
     box.classList.toggle('armed', armed);
