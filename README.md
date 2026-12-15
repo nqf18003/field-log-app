@@ -9,7 +9,7 @@ IC-705 に Bluetooth でつなぐと、周波数とモードを自動で入れ�
 
 ## 使えるもの
 - Android の Chrome（おすすめ）、パソコンの Chrome・Edge
-- IC-705 につなぐには Web Bluetooth に対応したブラウザーが要ります。iPhone・iPad の Safari では無線機にはつなげません（記録だけならできます）。
+- IC-705 につなぐには Web Bluetooth に対応したブラウザーが要ります。iPhone・iPad では無線機にはつなげません（記録だけならできます）。Safari だけでなく、Chrome・Edge などどのブラウザーも中身は Safari と同じ仕組みで、Web Bluetooth に対応していないためです。
 
 ## できること
 - 運用（山頂・公園など）ごとに交信をまとめる。メイン画面は運用の一覧で、押すとその運用の記録の画面になります。
