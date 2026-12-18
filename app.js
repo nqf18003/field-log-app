@@ -1,9 +1,9 @@
 // 移動運用ログ（field-log）。山や公園の移動運用で、スマホの Chrome で交信を記録する。
 // 記録はこの端末のブラウザーの中（localStorage）だけに保存し、ADIF で書き出す。外部へは何も送らない。
-// IC-705 には Web Bluetooth（BLE）でつなぎ、周波数とモードを読むだけ（つなぎ方は ic705-bt/ と同じ）。
+// IC-705 には Web Bluetooth（BLE。つなぎ方は ic705-bt/ と同じ）か USB（2026-12-18。ic705-usb/ と同じ）でつなぎ、周波数とモードを読むだけ。
 'use strict';
 
-const APP_VER = '2026-12-12-27'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-18-28'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -700,7 +700,7 @@ for (const id of ['exLegacy', 'exUtc']) {
   $(id).addEventListener('change', () => { db[id] = $(id).checked; saveDb(); showExOpts(); renderExportInfo(); });
 }
 
-// ===================== IC-705（Web Bluetooth） =====================
+// ===================== IC-705（Web Bluetooth・USB） =====================
 const SERVICE_UUID = '14cf8001-1ec2-d408-1b04-2eb270f14203';
 const CHAR_UUID = '14cf8002-1ec2-d408-1b04-2eb270f14203';
 const RADIO_ADDR = 0xA4, CTRL_ADDR = 0xE0;
@@ -790,6 +790,103 @@ class BleLink {
   close() { try { if (this.device && this.device.gatt.connected) this.device.gatt.disconnect(); } catch (e) { /* 無視 */ } }
 }
 
+// ---- USB（2026-12-18。ic705-usb/ と同じつなぎ方） ----
+// パソコンの Chrome・Edge は Web Serial、Android の Chrome は WebUSB（Android の Web Serial では IC-705 が見つからない）。
+// 本体の CI-V USB ボーレートは初期設定オートなので 115200 に決めた。DTR・RTS はオフ（USB SEND などで送信にならないように）
+const ICOM_VID = 0x0C26;   // Icom の USB だけを一覧に出す（Bluetooth の COM などを選ばないように）
+const USB_BAUD = 115200;
+const IS_ANDROID = /Android/i.test(navigator.userAgent);
+const useWebUsb = () => IS_ANDROID ? !!navigator.usb : !navigator.serial && !!navigator.usb;
+
+class SerialLink {
+  async open(onBytes, onClose) {
+    this.port = await navigator.serial.requestPort({ filters: [{ usbVendorId: ICOM_VID }] });
+    await this.port.open({ baudRate: USB_BAUD, bufferSize: 4096 });
+    this.onClose = onClose; this.closed = false;
+    try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* 無視 */ }
+    this.writer = this.port.writable.getWriter();
+    this.reader = this.port.readable.getReader();
+    this.onDisc = (e) => { if (e.target === this.port) this.close(); };
+    navigator.serial.addEventListener('disconnect', this.onDisc);
+    (async () => {
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          if (value && value.length) onBytes(value); else await sleep(20);
+        }
+      } catch (e) { /* 切れた */ }
+      this.close();
+    })();
+  }
+  async write(bytes) {
+    if (!this.writer || this.closed) throw new Error('無線機に送れませんでした。');
+    await this.writer.write(new Uint8Array(bytes));
+  }
+  async close() {
+    if (this.closed) return;
+    this.closed = true;
+    try { navigator.serial.removeEventListener('disconnect', this.onDisc); } catch (e) { /* 無視 */ }
+    try { await this.reader.cancel(); } catch (e) { /* 無視 */ }
+    try { this.reader.releaseLock(); } catch (e) { /* 無視 */ }
+    try { this.writer.releaseLock(); } catch (e) { /* 無視 */ }
+    try { await this.port.close(); } catch (e) { /* 無視 */ }
+    if (this.onClose) this.onClose();
+  }
+}
+
+// IC-705 の USB は CDC-ACM 型で、口 0（制御）・1（データ）が CI-V（口 2・3 は USB(B)。CI-V の返事なし）
+class UsbLink {
+  async open(onBytes, onClose) {
+    let dev = (await navigator.usb.getDevices()).find((d) => d.vendorId === ICOM_VID);
+    if (!dev) dev = await navigator.usb.requestDevice({ filters: [{ vendorId: ICOM_VID }] });
+    if (!dev.opened) await dev.open();
+    if (!dev.configuration) await dev.selectConfiguration(dev.configurations[0].configurationValue);
+    this.dev = dev; this.onClose = onClose; this.closed = false;
+    const ifc = dev.configuration.interfaces.find((i) => i.interfaceNumber === 1);
+    const eps = ifc ? ifc.alternates[0].endpoints : [];
+    const epIn = eps.find((e) => e.type === 'bulk' && e.direction === 'in');
+    const epOut = eps.find((e) => e.type === 'bulk' && e.direction === 'out');
+    if (!epIn || !epOut) { await this.close(true); throw new Error('IC-705 の CI-V の口が見つかりません。'); }
+    this.epIn = epIn.endpointNumber; this.epOut = epOut.endpointNumber;
+    try {
+      await dev.claimInterface(0);
+      await dev.claimInterface(1);
+    } catch (e) { await this.close(true); const err = new Error(e.message); err.name = 'InvalidStateError'; throw err; }
+    // 速さ・8N1（SET_LINE_CODING）と、DTR・RTS をオフ
+    const lc = new ArrayBuffer(7), v = new DataView(lc);
+    v.setUint32(0, USB_BAUD, true); v.setUint8(4, 0); v.setUint8(5, 0); v.setUint8(6, 8);
+    const ctl = (request, value, data) => dev.controlTransferOut({ requestType: 'class', recipient: 'interface', request, value, index: 0 }, data);
+    try { await ctl(0x20, 0, lc); await ctl(0x22, 0x0000); } catch (e) { /* 無視 */ }
+    this.onDisc = (e) => { if (e.device === this.dev) this.close(); };
+    navigator.usb.addEventListener('disconnect', this.onDisc);
+    (async () => {
+      while (!this.closed) {
+        try {
+          const r = await dev.transferIn(this.epIn, 64);
+          if (r.status === 'stall') { await dev.clearHalt('in', this.epIn); continue; }
+          if (r.data && r.data.byteLength) onBytes(new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength));
+        } catch (e) { break; }
+      }
+      this.close();
+    })();
+  }
+  async write(bytes) {
+    if (!this.dev || this.closed) throw new Error('無線機に送れませんでした。');
+    const r = await this.dev.transferOut(this.epOut, new Uint8Array(bytes));
+    if (r.status !== 'ok') throw new Error('無線機に送れませんでした。');
+  }
+  // quiet = true: つなぐ途中の失敗（「切れた」は知らせない）
+  async close(quiet) {
+    if (this.closed) return;
+    this.closed = true;
+    try { navigator.usb.removeEventListener('disconnect', this.onDisc); } catch (e) { /* 無視 */ }
+    for (const n of [1, 0]) { try { await this.dev.releaseInterface(n); } catch (e) { /* 無視 */ } }
+    try { await this.dev.close(); } catch (e) { /* 無視 */ }
+    if (!quiet && this.onClose) this.onClose();
+  }
+}
+
 // デモ用の偽の IC-705（本物が無くても試せる）。ときどきダイヤルを回したことにする
 class DemoLink {
   async open(onBytes, onClose) {
@@ -813,6 +910,10 @@ class DemoLink {
 }
 
 let link = null, granted = false, pollTimer = null, rigHz = 0, rigMode = '', isDemo = false;
+let linkKind = 'bt', heard = false, gotFreq = false;   // USB のポートの確かめ用（何か届いた・周波数の返事が来た）
+// つなぎ方（Bluetooth／USB）。この端末で最後に選んだものを覚える（db.conn）
+const connKind = () => (db.conn === 'usb' ? 'usb' : 'bt');
+const rigName = () => (isDemo ? 'デモ' : linkKind === 'usb' ? 'IC-705（USB）' : 'IC-705');
 let sendChain = Promise.resolve();
 function send(bytes) {
   const job = sendChain.then(async () => { if (link) await link.write(bytes); });
@@ -823,10 +924,11 @@ const civ = (...body) => [0xFE, 0xFE, RADIO_ADDR, CTRL_ADDR, ...body, 0xFD];
 
 function showRig() {
   const el = $('rigState');
+  $('connKind').disabled = !!link;
   if (!link) { el.classList.remove('on'); $('connBtn').textContent = 'IC-705 に接続'; return; }   // ボタンは 接続／切断（2026-11-25）
   el.classList.add('on');
-  el.textContent = `${isDemo ? 'デモ' : 'IC-705'}: 接続 ${rigHz ? mhzStr(rigHz / 1e6) + ' MHz' : '読み取り中…'} ${rigMode}`;   // 状態は 未接続・接続中…・接続・切断（2026-11-25）
-  $('connBtn').textContent = `${isDemo ? 'デモ' : 'IC-705'} を切断`;
+  el.textContent = `${rigName()}: 接続 ${rigHz ? mhzStr(rigHz / 1e6) + ' MHz' : '読み取り中…'} ${rigMode}`;   // 状態は 未接続・接続中…・接続・切断（2026-11-25）
+  $('connBtn').textContent = `${isDemo ? 'デモ' : 'IC-705'} を切断`;   // USB でも「IC-705 を切断」
 }
 // 無線機の値を入力欄へ（その欄を触っている最中は上書きしない）
 function applyRig() {
@@ -847,6 +949,7 @@ const parser = new FrameParser((f) => {
   const cmd = f[4];
   if ((cmd === 0x03 || cmd === 0x00) && f.length >= 11) {
     rigHz = bcdToHz(f.slice(5, 10));
+    if (cmd === 0x03) gotFreq = true;
   } else if ((cmd === 0x04 || cmd === 0x01) && f.length >= 7) {
     rigMode = RIG_MODE[f[5]] || rigMode;
   } else return;
@@ -857,15 +960,41 @@ const parser = new FrameParser((f) => {
 async function connect(demo) {
   if (link) { disconnect(); return; }
   isDemo = demo;
-  granted = false; rigHz = 0; rigMode = ''; parser.buf = [];
-  const l = demo ? new DemoLink() : new BleLink();
-  $('rigState').textContent = demo ? 'デモ: 接続中…' : 'IC-705: 接続中…（IC-705 を選んでください）';
+  linkKind = demo ? 'demo' : connKind();
+  granted = false; heard = false; gotFreq = false; rigHz = 0; rigMode = ''; parser.buf = [];
+  const usb = linkKind === 'usb';
+  if (usb && !navigator.serial && !navigator.usb) {
+    $('rigState').textContent = 'IC-705: 未接続（このブラウザーは USB を使えません。Android・パソコンの Chrome で開いてください）';
+    return;
+  }
+  const l = demo ? new DemoLink() : usb ? (useWebUsb() ? new UsbLink() : new SerialLink()) : new BleLink();
+  $('rigState').textContent = demo ? 'デモ: 接続中…' : `${rigName()}: 接続中…（IC-705 を選んでください）`;
   try {
-    await l.open((bytes) => parser.push(bytes), () => onClosed(l));
+    await l.open((bytes) => { heard = true; parser.push(bytes); }, () => onClosed(l));   // heard: CI-V の形でなくても何か届いた（Port B の GPS の文など）
     link = l;
     showRig();
     // コントローラーが「待って」と言っている間（バンドの記憶を読む・CW の文章を送る）は、あいさつを送るのも待つ（2026-11-18 ユーザーの希望。
     // つないだ直後のあいさつと読み出しが、CW の文章のじゃまにならないように）。最長 15 秒で、合図が途切れれば進む
+    if (usb) {
+      // USB は Bluetooth のあいさつが要らない。まず周波数を読んで、CI-V の口か確かめる（0.8 秒 × 3 回まで。ic705-usb と同じ）
+      $('rigState').textContent = `${rigName()}: 接続中…（確かめています）`;
+      for (let n = 0; n < 3 && !gotFreq && link === l; n++) {
+        await send(civ(0x03));
+        for (let i = 0; i < 8 && !gotFreq && link === l; i++) await sleep(100);
+      }
+      if (link !== l) return;
+      if (!gotFreq) {
+        const why = l instanceof UsbLink ? '返事がありません。本体の「CI-V USB ポート」などの設定を確かめてください'
+          : heard ? '返事がありません。IC-705 の COM ポートは 2 つあります。もう片方（Serial Port A）を選んでください'
+            : '返事がありません。本体の電源と「CI-V USB ポート」などの設定を確かめてください';
+        disconnect();
+        $('rigState').textContent = `IC-705: 未接続（${why}）`;
+        return;
+      }
+      await send(civ(0x04));
+      pollTimer = setInterval(poll, POLL_MS);
+      return;
+    }
     if (Date.now() < holdUntil) $('rigState').textContent = 'IC-705: 接続中…（ほかのページが使用中なので待っています）';
     while (Date.now() < holdUntil && link === l) await sleep(200);
     if (link !== l) return;
@@ -884,7 +1013,10 @@ async function connect(demo) {
     l.close();
     link = null;
     showRig();
-    $('rigState').textContent = e.name === 'NotFoundError' ? 'IC-705: 未接続' : 'IC-705: 未接続（つなげませんでした: ' + e.message + '）';
+    $('rigState').textContent = e.name === 'NotFoundError' ? 'IC-705: 未接続'
+      : usb && (e.name === 'InvalidStateError' || e.name === 'NetworkError' || e.name === 'SecurityError')
+        ? 'IC-705: 未接続（ほかのページかアプリが IC-705 の USB を使っています。閉じてから、もう一度つないでください）'
+        : 'IC-705: 未接続（つなげませんでした: ' + e.message + '）';
   }
 }
 let pollBusy = false;
@@ -922,6 +1054,8 @@ function onClosed(l) {
   $('rigState').textContent = 'IC-705: 切断（もう一度「IC-705 に接続」を押してください）';
 }
 $('connBtn').addEventListener('click', () => connect(false));
+// つなぎ方を変えたら覚える。つないでいる間は変えられない
+$('connKind').addEventListener('change', () => { db.conn = $('connKind').value; saveDb(); });
 // メモ以外の入力欄: 打ったそばから全角を半角に直す（日本語入力の変換中は待ち、確定したときに直す）。
 // キーボードを半角に固定することはウェブページからはできないので、なるべく英数字のキーボードが出るヒント（inputmode="url"）と、
 // 自動の言葉の直し・候補を止める指定だけ付ける（効くかはキーボードしだい）
@@ -1060,6 +1194,7 @@ if (db.exPota !== undefined || db.exSota !== undefined || db.exSotaDay !== undef
   delete db.exPota; delete db.exSota; delete db.exSotaDay;
 }
 showExOpts();
+$('connKind').value = connKind();
 // 公園の欄: 打つたびに、読み取った公園を欄の下に出す
 for (const [inp, note] of [['aParks', 'aParksNote'], ['potaRef', 'potaNote'], ['ePota', 'ePotaNote']]) $(inp).addEventListener('input', () => showRefNote(inp, note));
 $('freq').value = db.form.freq || '';
