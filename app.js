@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE。つなぎ方は ic705-bt/ と同じ）か USB（2026-12-18。ic705-usb/ と同じ）でつなぎ、周波数とモードを読むだけ。
 'use strict';
 
-const APP_VER = '2026-12-18-28'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-22-29'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -17,19 +17,54 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 // 交信 = { id, call, date: 'YYYYMMDD'(UTC), time: 'HHMMSS'(UTC), freq: 'MHz'（空のこともある）, band, mode, rstS, rstR, sota, pota, grid, comment }
 let db = { cur: null, acts: [], form: { freq: '', mode: 'CW' } };
 
-function loadDb() {
+// 同じページをいくつかのタブ（インストール版とブラウザーなど）で開いても、ほかのタブの記録を消さないように、
+// 記録を変える前に必ず syncDb() で保存の中身が変わっていないか見て、変わっていたら読み直す（2026-12-22 v-29）。
+// syncDb() は db を入れ替えることがあるので、運用・交信は syncDb() のあとで探すこと。
+let lastRaw = null;          // このタブが最後に読んだ・書いた保存の中身
+let needRender = false;      // ほかのタブの変更を読み込んだが、まだ画面に出していない
+let storeBlocked = false;    // 壊れた保存データを取っておけなかった（上書きしないように保存を止める）
+function parseDb(raw) {
+  try { const d = JSON.parse(raw); return d && Array.isArray(d.acts) ? d : null; } catch (e) { return null; }
+}
+function readStore() {
+  try { return localStorage.getItem(STORE); } catch (e) { return null; }
+}
+// 読めない保存データは、上書きする前に別の名前（fieldlog.v1.broken-日時）で取っておく
+function keepBroken(raw) {
   try {
-    const s = localStorage.getItem(STORE);
-    if (!s) return;
-    const d = JSON.parse(s);
-    if (d && Array.isArray(d.acts)) db = Object.assign({ form: { freq: '', mode: 'CW' } }, d);
-  } catch (e) {
-    showMsg('保存してある記録を読めませんでした。', true);
-  }
+    const had = Object.keys(localStorage).some((k) => k.startsWith(STORE + '.broken-') && localStorage.getItem(k) === raw);
+    if (!had) localStorage.setItem(`${STORE}.broken-${Date.now()}`, raw);
+    storeBlocked = false;
+  } catch (e) { storeBlocked = true; }
+  $('storeMsg').textContent = '保存してある記録を読めませんでした。' + (storeBlocked
+    ? '元のデータを消さないように、保存を止めています。新しい交信は、このページを閉じる前に書き出してください。'
+    : '元のデータは消さずに、このブラウザーの中に別に取ってあります。');
+  $('storeMsg').hidden = false;
+}
+function loadDb() {
+  const raw = readStore();
+  if (!raw) return;
+  lastRaw = raw;
+  const d = parseDb(raw);
+  if (d) db = Object.assign({ form: { freq: '', mode: 'CW' } }, d); else keepBroken(raw);
+}
+// ほかのタブが保存していたら読み直す。開いている運用と、入力中の周波数・モードはこのタブのものを残す
+function syncDb() {
+  const raw = readStore();
+  if (!raw || raw === lastRaw) return;
+  lastRaw = raw;
+  const d = parseDb(raw);
+  if (!d) { keepBroken(raw); return; }
+  db = Object.assign(d, { cur: db.cur, form: db.form });
+  if (db.cur && !curAct()) db.cur = null;
+  needRender = true;
 }
 function saveDb() {
   try {
-    localStorage.setItem(STORE, JSON.stringify(db));
+    if (storeBlocked) throw new Error('blocked');
+    const raw = JSON.stringify(db);
+    localStorage.setItem(STORE, raw);
+    lastRaw = raw;
     return true;
   } catch (e) {
     showMsg('保存できませんでした。すぐに「この運用の交信」の「ADIF を書き出す」で書き出してください。', true);
@@ -38,6 +73,7 @@ function saveDb() {
 }
 const curAct = () => db.acts.find((a) => a.id === db.cur) || null;
 function newAct(info) {
+  syncDb();
   const a = {
     id: uid(), created: Date.now(),
     info: info || { call: '', grid: '', sota: '', jcc: '', parks: ['', '', ''] },
@@ -69,6 +105,7 @@ const BANDS = [
   ['40m', 7.0, 7.3], ['30m', 10.1, 10.15], ['20m', 14.0, 14.35], ['17m', 18.068, 18.168], ['15m', 21.0, 21.45],
   ['12m', 24.89, 24.99], ['10m', 28.0, 29.7], ['6m', 50, 54], ['2m', 144, 148], ['1.25m', 222, 225],
   ['70cm', 420, 450], ['23cm', 1240, 1300],
+  ['13cm', 2300, 2450], ['9cm', 3300, 3500], ['6cm', 5650, 5925], ['3cm', 10000, 10500], ['1.25cm', 24000, 24250],
 ];
 function bandOf(mhz) {
   const f = parseFloat(mhz);
@@ -86,7 +123,8 @@ function freqNorm(text) {
   const t = String(text || '').trim().replace(',', '.');
   let f = parseFloat(t);
   if (!(f > 0)) return '';
-  if (f >= 1000) f /= 1000;   // kHz で入れたとき
+  // 1000 以上はふつう kHz（7003.5 → 7.0035）。ただし kHz と見るとバンドに入らず、MHz と見れば入るもの（1295 → 23cm など）は MHz のまま
+  if (f >= 1000 && (bandOf(f / 1000) || !bandOf(f))) f /= 1000;
   return mhzStr(f);
 }
 
@@ -148,6 +186,7 @@ function onFreqChanged() {
   updateDupe();
 }
 function rememberForm() {
+  syncDb();
   db.form = { freq: $('freq').value.trim(), mode: $('mode').value };
   saveDb();
 }
@@ -173,6 +212,7 @@ function updateDupe() {
 }
 
 function logQso() {
+  syncDb();
   const a = curAct() || newAct(null);
   const call = normCall($('call').value);
   if (!call) {
@@ -314,7 +354,14 @@ function openQso(id) {
 }
 $('eFreq').addEventListener('input', () => { $('eBand').textContent = bandOf(freqNorm($('eFreq').value)) || '--'; });
 $('eCancel').addEventListener('click', () => $('qsoDlg').close());
+// 本当にある日付か（20261399・20260230 などは false）
+function dateOk(s) {
+  if (!/^\d{8}$/.test(s)) return false;
+  const d = new Date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)));
+  return utcNow(d).date === s;
+}
 $('eSave').addEventListener('click', () => {
+  syncDb();
   const a = curAct(), q = a && a.qsos.find((x) => x.id === editId);
   if (!q) { $('qsoDlg').close(); return; }
   const call = normCall($('eCall').value);
@@ -323,7 +370,7 @@ $('eSave').addEventListener('click', () => {
   const freq = freqNorm($('eFreq').value);
   if (time.length === 4) time += '00';
   const err = !call ? 'コールサインを入れてください。'
-    : !/^\d{8}$/.test(date) ? '日付は 20261108 のように 8 けたで入れてください。'
+    : !dateOk(date) ? '日付は 20261108 のように、ある日付を 8 けたで入れてください。'
     : !/^([01]\d|2[0-3])[0-5]\d[0-5]\d$/.test(time) ? '時刻は 0205 か 020544 のように入れてください（UTC）。' : '';
   if (err) { $('eMsg').textContent = err; return; }
   Object.assign(q, {
@@ -343,9 +390,13 @@ $('eDel').addEventListener('click', async () => {
   if (!q) return;
   $('qsoDlg').close();
   if (await ask(`${q.call}（${fmtTime(q.time)} UTC）の交信を削除します。元に戻せません。`, '削除する')) {
-    a.qsos = a.qsos.filter((x) => x.id !== editId);
-    a.changedAt = Date.now();
-    saveDb();
+    syncDb();
+    const now = db.acts.find((x) => x.id === a.id);   // 確認の間にほかのタブが変えていたら、読み直したほうから消す
+    if (now) {
+      now.qsos = now.qsos.filter((x) => x.id !== editId);
+      now.changedAt = Date.now();
+      saveDb();
+    }
     render();
     showMsg(`${q.call} の交信を削除しました。`);
   } else {
@@ -443,6 +494,8 @@ function renderActList() {
 }
 // 一覧の運用を押す → その運用の記録の画面へ
 function openAct(id) {
+  syncDb();
+  if (!db.acts.some((a) => a.id === id)) { renderActList(); return; }   // ほかのタブで削除した運用
   db.cur = id;
   saveDb();
   showMsg('');
@@ -503,6 +556,7 @@ function openEditAct() {
 // 欄の内容を保存する。新しい運用は「保存」を押したとき（make = true）だけ作る。保存した運用を返す
 function commitInfo(make) {
   if (editing === null) return null;
+  syncDb();
   const info = readInfo();
   let a = null;
   if (editing === 'new') {
@@ -549,6 +603,7 @@ $('delActBtn').addEventListener('click', async () => {
   const warn = a.qsos.length && a.exportedAt < a.changedAt ? 'まだ書き出していない変更があります。' : '';
   if (await ask(`運用「${name}」（${a.qsos.length} 交信）を削除します。${warn}元に戻せません。`, '削除する')) {
     editing = null;
+    syncDb();
     db.acts = db.acts.filter((x) => x.id !== a.id);
     if (db.cur === a.id) db.cur = null;
     saveDb();
@@ -646,9 +701,11 @@ async function confirmExport(a, files, verb, yes) {
   if (!lines.length) return true;
   return ask(lines.join('\n\n') + `\n\n${verb}か？`, yes, 'primary');
 }
-function markExported(a) {
-  a.exportedAt = Date.now();
-  saveDb();
+// at: 書き出す中身を決めた時刻。そのあとにほかのタブで足した交信は「書き出していない」のまま残す
+function markExported(id, at) {
+  syncDb();
+  const a = db.acts.find((x) => x.id === id);
+  if (a) { a.exportedAt = at; saveDb(); }
   renderExportInfo();
   renderActList();
 }
@@ -664,13 +721,14 @@ function download(name, text) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 $('exportBtn').addEventListener('click', async () => {
-  const a = curAct();
+  syncDb();
+  const a = curAct(), at = Date.now();
   if (!a || !a.qsos.length) return;
   const files = exportFiles(a);
   if (!(await confirmExport(a, files, '書き出します', '書き出す'))) return;
   // いくつも続けてダウンロードすると、スマホの Chrome は 1 回目に「複数のファイルのダウンロード」を許可するか聞く
   for (let k = 0; k < files.length; k++) { if (k) await sleep(400); download(files[k].name, files[k].text()); }
-  markExported(a);
+  markExported(a.id, at);
 });
 // ほかのアプリへ送る（Android の共有。Google ドライブ・Gmail など、選んだアプリにだけ渡す）。
 // Android の Chrome は、決まった種類（.txt など）のファイルしか共有させてくれず、.adi は「送れません」になる（2026-11-24 ユーザーが気づいた）。
@@ -681,7 +739,8 @@ try {
   if (navigator.canShare && navigator.canShare({ files: [new File(['x'], 'test.adi.txt', { type: 'text/plain' })] })) $('shareBtn').hidden = false;
 } catch (e) { /* 共有できない端末 */ }
 $('shareBtn').addEventListener('click', async () => {
-  const a = curAct();
+  syncDb();
+  const a = curAct(), at = Date.now();
   if (!a || !a.qsos.length) return;
   const list = exportFiles(a);
   if (!(await confirmExport(a, list, '送ります', '送る'))) return;
@@ -689,7 +748,7 @@ $('shareBtn').addEventListener('click', async () => {
   try {
     if (navigator.canShare && !navigator.canShare({ files })) throw new Error('この端末では、ファイルを共有できません。「ADIF を書き出す」を使ってください。');
     await navigator.share({ files, title: files[0].name });
-    markExported(a);
+    markExported(a.id, at);
   } catch (e) {
     if (e.name !== 'AbortError') $('exportInfo').textContent = '送れませんでした: ' + e.message;
   }
@@ -697,7 +756,7 @@ $('shareBtn').addEventListener('click', async () => {
 // 書き出すファイルの選び方を覚える
 const showExOpts = () => { $('exLegacy').checked = !!db.exLegacy; $('exUtc').checked = !!db.exUtc; };
 for (const id of ['exLegacy', 'exUtc']) {
-  $(id).addEventListener('change', () => { db[id] = $(id).checked; saveDb(); showExOpts(); renderExportInfo(); });
+  $(id).addEventListener('change', () => { syncDb(); db[id] = $(id).checked; saveDb(); showExOpts(); renderExportInfo(); });
 }
 
 // ===================== IC-705（Web Bluetooth・USB） =====================
@@ -767,8 +826,9 @@ class BleLink {
   }
   async write(bytes) {
     const data = new Uint8Array(bytes);
-    while (this.mode < this.modes.length) {
-      const m = this.modes[this.mode];
+    // 前に通った方法から順に 1 回ずつ試す。全部だめでも次の回はまた試す（一時的な失敗が重なっても、読み出しが止まったままにならないように）
+    for (let k = 0; k < this.modes.length; k++) {
+      const idx = (this.mode + k) % this.modes.length, m = this.modes[idx];
       try {
         const parts = [];
         if (m.chunk) for (let i = 0; i < data.length; i += m.chunk) parts.push(data.slice(i, i + m.chunk));
@@ -778,16 +838,16 @@ class BleLink {
           else await this.ch.writeValueWithoutResponse(part);
           if (parts.length > 1) await sleep(20);
         }
+        this.mode = idx;
         return;
       } catch (e) {
         if (!this.device.gatt.connected) throw e;
-        this.mode++;
         await sleep(50);
       }
     }
     throw new Error('無線機に送れませんでした。');
   }
-  close() { try { if (this.device && this.device.gatt.connected) this.device.gatt.disconnect(); } catch (e) { /* 無視 */ } }
+  close() { try { if (this.device) this.device.gatt.disconnect(); } catch (e) { /* 無視 */ } }
 }
 
 // ---- USB（2026-12-18。ic705-usb/ と同じつなぎ方） ----
@@ -910,6 +970,9 @@ class DemoLink {
 }
 
 let link = null, granted = false, pollTimer = null, rigHz = 0, rigMode = '', isDemo = false;
+let pending = null, pendingAt = 0;   // つなぐ途中の相手（まだ link ではない）と、始めた時刻
+let missed = 0;                      // 続けて周波数の返事が来なかった回数
+const MISS_MAX = 5;                  // これだけ続いたら「応答なし」と出す
 let linkKind = 'bt', heard = false, gotFreq = false;   // USB のポートの確かめ用（何か届いた・周波数の返事が来た）
 // つなぎ方（Bluetooth／USB）。この端末で最後に選んだものを覚える（db.conn）
 const connKind = () => (db.conn === 'usb' ? 'usb' : 'bt');
@@ -924,11 +987,13 @@ const civ = (...body) => [0xFE, 0xFE, RADIO_ADDR, CTRL_ADDR, ...body, 0xFD];
 
 function showRig() {
   const el = $('rigState');
-  $('connKind').disabled = !!link;
+  $('connKind').disabled = !!(link || pending);
+  if (pending) { el.classList.remove('on'); $('connBtn').textContent = '接続をやめる'; return; }
   if (!link) { el.classList.remove('on'); $('connBtn').textContent = 'IC-705 に接続'; return; }   // ボタンは 接続／切断（2026-11-25）
-  el.classList.add('on');
-  el.textContent = `${rigName()}: 接続 ${rigHz ? mhzStr(rigHz / 1e6) + ' MHz' : '読み取り中…'} ${rigMode}`;   // 状態は 未接続・接続中…・接続・切断（2026-11-25）
   $('connBtn').textContent = `${isDemo ? 'デモ' : 'IC-705'} を切断`;   // USB でも「IC-705 を切断」
+  el.classList.toggle('on', missed < MISS_MAX);
+  if (missed >= MISS_MAX) { el.textContent = `${rigName()}: 応答なし（周波数は入力欄で確かめてください）`; return; }
+  el.textContent = `${rigName()}: 接続 ${rigHz ? mhzStr(rigHz / 1e6) + ' MHz' : '読み取り中…'} ${rigMode}`;   // 状態は 未接続・接続中…・接続・切断（2026-11-25）
 }
 // 無線機の値を入力欄へ（その欄を触っている最中は上書きしない）
 function applyRig() {
@@ -949,6 +1014,7 @@ const parser = new FrameParser((f) => {
   const cmd = f[4];
   if ((cmd === 0x03 || cmd === 0x00) && f.length >= 11) {
     rigHz = bcdToHz(f.slice(5, 10));
+    missed = 0;
     if (cmd === 0x03) gotFreq = true;
   } else if ((cmd === 0x04 || cmd === 0x01) && f.length >= 7) {
     rigMode = RIG_MODE[f[5]] || rigMode;
@@ -959,18 +1025,31 @@ const parser = new FrameParser((f) => {
 
 async function connect(demo) {
   if (link) { disconnect(); return; }
+  if (pending) {   // つなぐ途中でもう一度押した → やめる（2 本つながないように）。続けて 2 度押しただけのときは何もしない
+    if (Date.now() - pendingAt < 1000) return;
+    const p = pending;
+    pending = null;
+    p.close();
+    showRig();
+    $('rigState').textContent = 'IC-705: 未接続';
+    return;
+  }
   isDemo = demo;
   linkKind = demo ? 'demo' : connKind();
-  granted = false; heard = false; gotFreq = false; rigHz = 0; rigMode = ''; parser.buf = [];
+  granted = false; heard = false; gotFreq = false; missed = 0; rigHz = 0; rigMode = ''; parser.buf = [];
   const usb = linkKind === 'usb';
   if (usb && !navigator.serial && !navigator.usb) {
     $('rigState').textContent = 'IC-705: 未接続（このブラウザーは USB を使えません。Android・パソコンの Chrome で開いてください）';
     return;
   }
   const l = demo ? new DemoLink() : usb ? (useWebUsb() ? new UsbLink() : new SerialLink()) : new BleLink();
+  pending = l; pendingAt = Date.now();
+  showRig();
   $('rigState').textContent = demo ? 'デモ: 接続中…' : `${rigName()}: 接続中…（IC-705 を選んでください）`;
   try {
     await l.open((bytes) => { heard = true; parser.push(bytes); }, () => onClosed(l));   // heard: CI-V の形でなくても何か届いた（Port B の GPS の文など）
+    if (pending !== l) { l.close(); return; }   // 途中でやめた
+    pending = null;
     link = l;
     showRig();
     // コントローラーが「待って」と言っている間（バンドの記憶を読む・CW の文章を送る）は、あいさつを送るのも待つ（2026-11-18 ユーザーの希望。
@@ -992,7 +1071,8 @@ async function connect(demo) {
         return;
       }
       await send(civ(0x04));
-      pollTimer = setInterval(poll, POLL_MS);
+      if (link !== l) return;
+      startPoll();
       return;
     }
     if (Date.now() < holdUntil) $('rigState').textContent = 'IC-705: 接続中…（ほかのページが使用中なので待っています）';
@@ -1004,14 +1084,18 @@ async function connect(demo) {
     await send([0xFE, 0xF1, 0x00, 0x62, ...ascii(APP_NAME.padEnd(16, ' ').slice(0, 16)), 0xFD]);
     await sleep(50);
     await send([0xFE, 0xF1, 0x00, 0x63, 0xEE, 0x39, 0x09, 0x10, 0xFD]);
-    for (let i = 0; i < 30 && !granted && link; i++) await sleep(100);
-    if (!link) return;
+    for (let i = 0; i < 30 && !granted && link === l; i++) await sleep(100);
+    if (link !== l) return;
     await send(civ(0x03));
     await send(civ(0x04));
-    pollTimer = setInterval(poll, POLL_MS);
+    if (link !== l) return;
+    startPoll();
   } catch (e) {
+    const mine = pending === l || link === l;
+    if (pending === l) pending = null;
+    if (link === l) link = null;
     l.close();
-    link = null;
+    if (!mine) return;   // 途中でやめた・切ったあとの失敗は知らせない
     showRig();
     $('rigState').textContent = e.name === 'NotFoundError' ? 'IC-705: 未接続'
       : usb && (e.name === 'InvalidStateError' || e.name === 'NetworkError' || e.name === 'SecurityError')
@@ -1020,6 +1104,7 @@ async function connect(demo) {
   }
 }
 let pollBusy = false;
+function startPoll() { clearInterval(pollTimer); pollTimer = setInterval(poll, POLL_MS); }
 // IC-705 コントローラー（ic705-bt）からの「少し待って」（2026-11-18 ユーザーの希望）。
 // 同じ IC-705 を 2 つのページで分け合うと、コントローラーの時間のかかる命令（バンドの記憶を読む・CW の文章）の返事が来なくなったので、
 // その間だけ読み出しを止める。同じパソコン・同じブラウザー・同じアドレスのページからだけ届く（BroadcastChannel。インターネットへは出ない）。
@@ -1033,7 +1118,9 @@ if (typeof BroadcastChannel === 'function') {
   });
 }
 async function poll() {
-  if (!link || pollBusy || Date.now() < holdUntil) return;
+  if (!link || Date.now() < holdUntil) return;
+  if (++missed === MISS_MAX) showRig();   // 返事が来れば parser が 0 に戻す
+  if (pollBusy) return;
   pollBusy = true;
   try { await send(civ(0x03)); await send(civ(0x04)); } catch (e) { /* 次の回にまた読む */ }
   finally { pollBusy = false; }
@@ -1055,7 +1142,7 @@ function onClosed(l) {
 }
 $('connBtn').addEventListener('click', () => connect(false));
 // つなぎ方を変えたら覚える。つないでいる間は変えられない
-$('connKind').addEventListener('change', () => { db.conn = $('connKind').value; saveDb(); });
+$('connKind').addEventListener('change', () => { syncDb(); db.conn = $('connKind').value; saveDb(); });
 // メモ以外の入力欄: 打ったそばから全角を半角に直す（日本語入力の変換中は待ち、確定したときに直す）。
 // キーボードを半角に固定することはウェブページからはできないので、なるべく英数字のキーボードが出るヒント（inputmode="url"）と、
 // 自動の言葉の直し・候補を止める指定だけ付ける（効くかはキーボードしだい）
@@ -1195,6 +1282,18 @@ if (db.exPota !== undefined || db.exSota !== undefined || db.exSotaDay !== undef
 }
 showExOpts();
 $('connKind').value = connKind();
+// ほかのタブが記録を変えたら、画面も新しくする
+function refreshFromOther() {
+  syncDb();
+  if (!needRender) return;
+  needRender = false;
+  showExOpts();
+  if (!link && !pending) $('connKind').value = connKind();
+  if (view === 'list') renderActList();
+  else if (view === 'log') { if (curAct()) render(); else go('list'); }   // 開いていた運用がほかのタブで削除された
+}
+window.addEventListener('storage', (e) => { if (e.key === STORE || e.key === null) refreshFromOther(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshFromOther(); });
 // 公園の欄: 打つたびに、読み取った公園を欄の下に出す
 for (const [inp, note] of [['aParks', 'aParksNote'], ['potaRef', 'potaNote'], ['ePota', 'ePotaNote']]) $(inp).addEventListener('input', () => showRefNote(inp, note));
 $('freq').value = db.form.freq || '';

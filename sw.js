@@ -1,7 +1,7 @@
 // オフライン対応（Service Worker）。このページのファイルだけを端末の中に取っておき、
 // 電波が無いときはそれを使う。外のサイトへは何も送らない・何も取りに行かない（ic705-bt/sw.js と同じしくみ）。
 // 版を上げたら CACHE の名前も app.js の APP_VER に合わせて変える（古い取り置きを消すため）。
-const CACHE = 'fieldlog-2026-12-18-28';
+const CACHE = 'fieldlog-2026-12-22-29';
 const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 const WAIT_NET_MS = 3000; // 電波が弱いとき、これ以上待たずに取っておいた物を使う
 
@@ -16,7 +16,7 @@ self.addEventListener('activate', (e) => {
 });
 
 // まずネットから取る（新しい版があればそれを使い、取り置きも入れ替える）。
-// 取れないとき・3 秒待っても来ないときは、取っておいた物を使う。
+// 取れないとき・3 秒待っても来ないとき・サーバーがエラー（404・503 など）を返したときは、取っておいた物を使う。
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
     fetch(new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' })).then((res) => {
       clearTimeout(timer);
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-      finish(res);
+      if (res.ok) finish(res); else fromCache().then((r) => finish(r || res), () => finish(res));
     }).catch(() => {
       clearTimeout(timer);
       fromCache().then((r) => finish(r || Response.error()));
