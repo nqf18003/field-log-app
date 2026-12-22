@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE。つなぎ方は ic705-bt/ と同じ）か USB（2026-12-18。ic705-usb/ と同じ）でつなぎ、周波数とモードを読むだけ。
 'use strict';
 
-const APP_VER = '2026-12-22-29'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-23-30'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -973,6 +973,7 @@ let link = null, granted = false, pollTimer = null, rigHz = 0, rigMode = '', isD
 let pending = null, pendingAt = 0;   // つなぐ途中の相手（まだ link ではない）と、始めた時刻
 let missed = 0;                      // 続けて周波数の返事が来なかった回数
 const MISS_MAX = 5;                  // これだけ続いたら「応答なし」と出す
+let gotMode = false;                 // モードを読む命令（04）の返事が来た
 let linkKind = 'bt', heard = false, gotFreq = false;   // USB のポートの確かめ用（何か届いた・周波数の返事が来た）
 // つなぎ方（Bluetooth／USB）。この端末で最後に選んだものを覚える（db.conn）
 const connKind = () => (db.conn === 'usb' ? 'usb' : 'bt');
@@ -1018,6 +1019,7 @@ const parser = new FrameParser((f) => {
     if (cmd === 0x03) gotFreq = true;
   } else if ((cmd === 0x04 || cmd === 0x01) && f.length >= 7) {
     rigMode = RIG_MODE[f[5]] || rigMode;
+    if (cmd === 0x04) gotMode = true;
   } else return;
   showRig();
   applyRig();
@@ -1086,8 +1088,7 @@ async function connect(demo) {
     await send([0xFE, 0xF1, 0x00, 0x63, 0xEE, 0x39, 0x09, 0x10, 0xFD]);
     for (let i = 0; i < 30 && !granted && link === l; i++) await sleep(100);
     if (link !== l) return;
-    await send(civ(0x03));
-    await send(civ(0x04));
+    await readRig();
     if (link !== l) return;
     startPoll();
   } catch (e) {
@@ -1102,6 +1103,20 @@ async function connect(demo) {
         ? 'IC-705: 未接続（ほかのページかアプリが IC-705 の USB を使っています。閉じてから、もう一度つないでください）'
         : 'IC-705: 未接続（つなげませんでした: ' + e.message + '）';
   }
+}
+// 周波数とモードを 1 回読む。Bluetooth では、本体の返事が次の命令を送るまで本体の中にとどまり、1 つ遅れで届くことがある
+// （2026-12-22 に ic705-bt で実機で確認）。そのままだとモードの返事が次の回（1 秒後）まで来ず、バンドを変えた直後に
+// 前のモードで記録してしまうので、返事が来なければ害のない読み出し（19 00 = 無線機の ID。返事は使わない）を送って押し出す
+async function readRig() {
+  const l = link, bt = linkKind === 'bt';
+  await send(civ(0x03));
+  if (bt) await sleep(45);   // 続けて送ると本体が命令を落とすことがある
+  if (link !== l) return;
+  gotMode = false;
+  await send(civ(0x04));
+  if (!bt) return;
+  await sleep(60);
+  if (!gotMode && link === l && Date.now() >= holdUntil) await send(civ(0x19, 0x00));
 }
 let pollBusy = false;
 function startPoll() { clearInterval(pollTimer); pollTimer = setInterval(poll, POLL_MS); }
@@ -1122,7 +1137,7 @@ async function poll() {
   if (++missed === MISS_MAX) showRig();   // 返事が来れば parser が 0 に戻す
   if (pollBusy) return;
   pollBusy = true;
-  try { await send(civ(0x03)); await send(civ(0x04)); } catch (e) { /* 次の回にまた読む */ }
+  try { await readRig(); } catch (e) { /* 次の回にまた読む */ }
   finally { pollBusy = false; }
 }
 function disconnect() {
