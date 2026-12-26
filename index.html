@@ -9,12 +9,15 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <header class="top">
   <div class="ttlbox">
     <span class="ttl" id="ttl">移動運用ログ</span>
   </div>
+  <!-- 画面の色（theme.js）。どの画面からでも変えられるように上の帯に置く -->
+  <select id="theme" class="themesel" aria-label="画面の色"><option value="auto">色：自動</option><option value="light">色：明るい</option><option value="dark">色：暗い</option></select>
 </header>
 
 <main>

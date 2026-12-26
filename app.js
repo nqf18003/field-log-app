@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE。つなぎ方は ic705-bt/ と同じ）か USB（2026-12-18。ic705-usb/ と同じ）でつなぎ、周波数とモードを読むだけ。
 'use strict';
 
-const APP_VER = '2026-12-23-30'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-26-31'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);

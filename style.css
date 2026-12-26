@@ -1,6 +1,7 @@
 /* 移動運用ログ。屋外の日差しの下でも読みやすいように、明るい地に濃い文字・大きなボタン。
-   端末が暗い表示（ダークモード）のときは暗い地にする。 */
+   暗い色は <html data-theme="dark"> のとき。theme.js が、選んだ色（自動なら端末の設定）に合わせて付ける。 */
 :root {
+  color-scheme: light;
   --bg: #eef1f4; --card: #ffffff; --fg: #111820; --muted: #5a6572; --line: #c9d0d8;
   --accent: #1a5fb4; --accent-fg: #ffffff; --head: #1d2733; --head-fg: #ffffff;
   --warn-bg: #fff3c4; --warn-fg: #5c4400; --bad-bg: #ffd9d6; --bad-fg: #8a1208;
@@ -11,13 +12,12 @@
 }
 /* 字の大きさは 4 段階（2026-11-25 ユーザーの希望）: 補足 13px・状態や知らせ 15px・ふつう（入力欄・ボタン・見出し）17px・題名 18px。
    例外: 相手のコールサインの欄 30px、交信の一覧の 1 行目 15px（等幅をスマホの幅に収めるため） */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #11161c; --card: #1b222b; --fg: #eef2f6; --muted: #9aa6b2; --line: #36414d;
-    --accent: #4e9bf5; --accent-fg: #0b1118; --head: #0b1016; --head-fg: #eef2f6;
-    --warn-bg: #4a3c08; --warn-fg: #ffe08a; --bad-bg: #5c1612; --bad-fg: #ffc1bb;
-    --danger: #ff6b63; --ok: #6fd27f; --input: #10151b;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #11161c; --card: #1b222b; --fg: #eef2f6; --muted: #9aa6b2; --line: #36414d;
+  --accent: #4e9bf5; --accent-fg: #0b1118; --head: #0b1016; --head-fg: #eef2f6;
+  --warn-bg: #4a3c08; --warn-fg: #ffe08a; --bad-bg: #5c1612; --bad-fg: #ffc1bb;
+  --danger: #ff6b63; --ok: #6fd27f; --input: #10151b;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }   /* display を決めた部品（上の帯のボタンなど）も hidden で隠れるように */
@@ -37,6 +37,12 @@ body {
 .ttl { font-size: 18px; font-weight: 700; white-space: nowrap; }
 button.wide { flex: 1 1 auto; font-size: 17px; min-height: 52px; }
 .ttlbox { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0 10px; }   /* 題名は真ん中 */
+/* 画面の色の切り替え。題名が真ん中のままになるよう、帯の右端に重ねて置く */
+select.themesel {
+  position: absolute; right: max(8px, env(safe-area-inset-right)); bottom: 6px; width: auto; min-height: 36px; padding: 2px 6px;
+  font-family: var(--sans); font-size: 13px; color: var(--head-fg); background: var(--head); border-color: #5a6572;
+}
+select.themesel option { color: var(--fg); background: var(--card); }
 /* 記録の画面のいちばん上: 今の運用の情報と「変更」、その下に無線機の状態 */
 .actinfo { padding: 8px 12px; }
 .actline { display: flex; align-items: center; gap: 8px; }
