@@ -10,7 +10,11 @@ IC-705 に Bluetooth か USB でつなぐと、周波数とモードを自動で
 ## 使えるもの
 - Android の Chrome（おすすめ）、パソコンの Chrome・Edge
 - IC-705 につなぐには、Bluetooth なら Web Bluetooth、USB なら Web Serial（パソコン）か WebUSB（Android）に対応したブラウザーが要ります。Android・パソコンの Chrome なら両方使えます。
-  iPhone・iPad では無線機にはつなげません（記録だけならできます）。Safari だけでなく、Chrome・Edge などどのブラウザーも中身は Safari と同じ仕組みで、どちらにも対応していないためです。
+- iPad は [Bluefy](https://apps.apple.com/app/id1492822055)（Web Bluetooth 対応ブラウザー）で開けば、Bluetooth で IC-705 につなげます（USB は不可）。
+  一度オンラインで開いておけば、機内モードでも開いて接続でき、Bluefy を終了しても記録は残ります（実機で確認）。
+  記録の取り出しは「ほかのアプリへ送る」を使ってください（「ADIF を書き出す」は保存先を確認できませんでした）。
+  Bluefy を削除すると記録も消えるので、先に取り出してください。
+- iPhone の Bluefy は未確認です。iPhone・iPad の Safari などでは、無線機にはつなげません（記録だけならできます）。
 
 ## できること
 - 運用（山頂・公園など）ごとに交信をまとめる。メイン画面は運用の一覧で、押すとその運用の記録の画面になります。

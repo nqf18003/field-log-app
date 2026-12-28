@@ -3,7 +3,7 @@
 // IC-705 には Web Bluetooth（BLE。つなぎ方は ic705-bt/ と同じ）か USB（2026-12-18。ic705-usb/ と同じ）でつなぎ、周波数とモードを読むだけ。
 'use strict';
 
-const APP_VER = '2026-12-26-31'; // 変えたら sw.js の CACHE も同じ名前に変える
+const APP_VER = '2026-12-28-1'; // 変えたら sw.js の CACHE も同じ名前に変える
 const STORE = 'fieldlog.v1';    // 記録を入れておく localStorage のキー
 
 const $ = (id) => document.getElementById(id);
@@ -702,6 +702,9 @@ async function confirmExport(a, files, verb, yes) {
   return ask(lines.join('\n\n') + `\n\n${verb}か？`, yes, 'primary');
 }
 // at: 書き出す中身を決めた時刻。そのあとにほかのタブで足した交信は「書き出していない」のまま残す
+// iPad・iPhone か（iPad は Mac と名乗ることがあるので、画面にさわれるかも見る）。
+// iPad の Bluefy では「ADIF を書き出す」を押しても保存先が分からなかった（2026-12-28 実機で確認。「ほかのアプリへ送る」は使えた）。
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 function markExported(id, at) {
   syncDb();
   const a = db.acts.find((x) => x.id === id);
@@ -728,6 +731,11 @@ $('exportBtn').addEventListener('click', async () => {
   if (!(await confirmExport(a, files, '書き出します', '書き出す'))) return;
   // いくつも続けてダウンロードすると、スマホの Chrome は 1 回目に「複数のファイルのダウンロード」を許可するか聞く
   for (let k = 0; k < files.length; k++) { if (k) await sleep(400); download(files[k].name, files[k].text()); }
+  // iPad・iPhone では保存できたか分からないので、「書き出し済み」にしない（送るボタンが使えるときだけ。送れたら書き出し済みになる）
+  if (IS_IOS && !$('shareBtn').hidden) {
+    $('exportInfo').textContent = 'iPad・iPhone では、保存できたか確かめられないため「書き出し済み」にしていません。ファイルが見つからないときは「ほかのアプリへ送る」を使ってください。';
+    return;
+  }
   markExported(a.id, at);
 });
 // ほかのアプリへ送る（Android の共有。Google ドライブ・Gmail など、選んだアプリにだけ渡す）。
@@ -737,6 +745,7 @@ const shareFiles = (files) => files.map((f) => new File([f.text()], f.name + '.t
 const shareFile = (a) => shareFiles(exportFiles(a).slice(0, 1))[0];
 try {
   if (navigator.canShare && navigator.canShare({ files: [new File(['x'], 'test.adi.txt', { type: 'text/plain' })] })) $('shareBtn').hidden = false;
+  $('iosNote').hidden = !IS_IOS || $('shareBtn').hidden;
 } catch (e) { /* 共有できない端末 */ }
 $('shareBtn').addEventListener('click', async () => {
   syncDb();
@@ -803,7 +812,7 @@ class FrameParser {
 
 class BleLink {
   async open(onBytes, onClose) {
-    if (!navigator.bluetooth) throw new Error('このブラウザーは Bluetooth を使えません（Android・パソコンの Chrome で開いてください）。');
+    if (!navigator.bluetooth) throw new Error('このブラウザーは Bluetooth を使えません（Android・パソコンは Chrome、iPad は Bluefy で開いてください）。');
     this.device = await navigator.bluetooth.requestDevice({
       filters: [{ services: [SERVICE_UUID] }, { name: 'ICOM BT(IC-705)' }],
       optionalServices: [SERVICE_UUID],
@@ -1041,7 +1050,7 @@ async function connect(demo) {
   granted = false; heard = false; gotFreq = false; missed = 0; rigHz = 0; rigMode = ''; parser.buf = [];
   const usb = linkKind === 'usb';
   if (usb && !navigator.serial && !navigator.usb) {
-    $('rigState').textContent = 'IC-705: 未接続（このブラウザーは USB を使えません。Android・パソコンの Chrome で開いてください）';
+    $('rigState').textContent = 'IC-705: 未接続（このブラウザーは USB を使えません。Android・パソコンは Chrome で開いてください。iPad は Bluefy で開き、つなぎ方を Bluetooth にしてください）';
     return;
   }
   const l = demo ? new DemoLink() : usb ? (useWebUsb() ? new UsbLink() : new SerialLink()) : new BleLink();
